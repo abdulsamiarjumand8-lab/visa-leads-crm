@@ -1,0 +1,353 @@
+@import "tailwindcss";
+
+/*
+ * WhatsApp dark theme for the whole app.
+ * Instead of rewriting every page, the colour scales the pages use are re-pointed to dark values:
+ * light shades (50–300) become dark surfaces and borders, dark shades (700–900) become light text.
+ * Mid shades (400–600) stay as accents, so coloured buttons with white text still work.
+ */
+@theme {
+  --color-canvas: #0b141a; /* conversation background */
+  --color-app: #0c1317; /* behind everything */
+  --color-panel: #111b21; /* chat list, pages */
+  --color-panel-2: #202c33; /* headers, bars */
+  --color-panel-3: #2a3942; /* inputs, hover, selected */
+  --color-line: #222d34; /* dividers */
+  --color-wa: #00a884; /* WhatsApp green */
+  --color-wa-hover: #06cf9c;
+  --color-bubble-in: #202c33;
+  --color-bubble-out: #005c4b;
+  --color-tick-read: #53bdeb;
+  --color-ink: #e9edef; /* main text */
+  --color-ink-2: #8696a0; /* secondary text */
+
+  --color-slate-50: #202c33;
+  --color-slate-100: #2a3942;
+  --color-slate-200: #2a3942;
+  --color-slate-300: #3b4a54;
+  --color-slate-400: #8696a0;
+  --color-slate-500: #8696a0;
+  --color-slate-600: #aebac1;
+  --color-slate-700: #d1d7db;
+  --color-slate-800: #e9edef;
+  --color-slate-900: #e9edef;
+
+  --color-emerald-50: #0a332c;
+  --color-emerald-100: #0d3f36;
+  --color-emerald-200: #11544a;
+  --color-emerald-300: #137a65;
+  --color-emerald-400: #00a884;
+  --color-emerald-500: #00a884;
+  --color-emerald-600: #00a884;
+  --color-emerald-700: #3fd4a5;
+  --color-emerald-800: #8fe3c6;
+  --color-emerald-900: #c2f0df;
+
+  --color-sky-50: #0b2a3a;
+  --color-sky-100: #0f3447;
+  --color-sky-200: #154a63;
+  --color-sky-300: #1d6a8c;
+  --color-sky-400: #53bdeb;
+  --color-sky-500: #3aa6d6;
+  --color-sky-600: #1f8fc4;
+  --color-sky-700: #53bdeb;
+  --color-sky-800: #8fd4f2;
+  --color-sky-900: #c4e9f9;
+
+  --color-amber-50: #33290d;
+  --color-amber-100: #3f3210;
+  --color-amber-200: #5c4a14;
+  --color-amber-300: #7a621a;
+  --color-amber-700: #f7c06b;
+  --color-amber-800: #fbd38d;
+  --color-amber-900: #fde7b9;
+
+  --color-red-50: #3b1a1d;
+  --color-red-100: #4a1f23;
+  --color-red-200: #6b2a30;
+  --color-red-300: #8f3a41;
+  --color-red-600: #ea4b5a;
+  --color-red-700: #f38b96;
+  --color-red-800: #f9b4bb;
+  --color-red-900: #fcd5d9;
+
+  /* Text sizes: a little larger than Tailwind's defaults so everything is easier to read */
+  --font-sans: "Inter Variable", "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+  /* (rem, so on big screens everything grows together: see the html rule below) */
+  --text-xs: 0.875rem; /* 14px */
+  --text-xs--line-height: 1.25rem;
+  --text-sm: 1rem; /* 16px */
+  --text-sm--line-height: 1.5rem;
+  --text-base: 1.125rem; /* 18px */
+  --text-base--line-height: 1.65rem;
+  --text-lg: 1.3125rem; /* 21px */
+  --text-lg--line-height: 1.85rem;
+  --text-xl: 1.5rem; /* 24px */
+  --text-xl--line-height: 2rem;
+  --text-2xl: 1.875rem; /* 30px */
+  --text-2xl--line-height: 2.35rem;
+  --text-msg: 1.0625rem; /* 17px: chat message bubbles */
+  --text-msg--line-height: 1.55rem;
+  --text-tiny: 0.75rem; /* 12px: message times, small hints */
+  --text-tiny--line-height: 1rem;
+
+  --color-violet-50: #2a2145;
+  --color-violet-100: #33285a;
+  --color-violet-700: #c4b5fd;
+  --color-violet-800: #ddd6fe;
+  --color-indigo-50: #1f2550;
+  --color-indigo-100: #262e66;
+  --color-indigo-700: #a5b4fc;
+  --color-indigo-800: #c7d2fe;
+}
+
+:root {
+  color-scheme: dark; /* native dropdowns, date pickers and scrollbars follow */
+}
+
+/* Large monitors: the whole portal (text, buttons, spacing) scales up a little */
+@media (min-width: 1600px) {
+  html {
+    font-size: 17px;
+  }
+}
+@media (min-width: 2200px) {
+  html {
+    font-size: 18px;
+  }
+}
+
+body {
+  background: var(--color-app);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-feature-settings: "cv11", "ss01"; /* Inter's rounder, easier-to-read letter shapes */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Headings and values a bit bolder (base layer, so classes on an element still win) */
+@layer base {
+  h1 {
+    @apply font-semibold tracking-tight;
+  }
+  h2,
+  h3 {
+    @apply font-semibold;
+  }
+  dd {
+    @apply font-medium text-ink;
+  }
+}
+
+/* Each new page fades in (see the template.tsx files) */
+@media (prefers-reduced-motion: no-preference) {
+  .animate-page-in {
+    animation: page-in 0.22s ease-out;
+  }
+}
+
+/* Soft fade/slide-in used for pages, panels and popups */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* Green bar along the top while a page loads */
+@keyframes nav-progress {
+  0% {
+    transform: translateX(-100%) scaleX(0.3);
+  }
+  50% {
+    transform: translateX(10%) scaleX(0.6);
+  }
+  100% {
+    transform: translateX(100%) scaleX(0.3);
+  }
+}
+.nav-progress-bar {
+  animation: nav-progress 1.1s ease-in-out infinite;
+  transform-origin: left;
+}
+.animate-panel-in {
+  animation: panel-in 0.22s ease-out;
+}
+.animate-pop-in {
+  animation: pop-in 0.16s ease-out;
+}
+
+/* WhatsApp's chat wallpaper: faint doodles on dark */
+.chat-wallpaper {
+  background-color: var(--color-canvas);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='0.035' stroke-width='1.5'%3E%3Ccircle cx='20' cy='22' r='7'/%3E%3Cpath d='M70 15l8 8-8 8-8-8z'/%3E%3Cpath d='M100 60c6 0 10 4 10 10s-4 10-10 10'/%3E%3Crect x='14' y='70' width='16' height='12' rx='3'/%3E%3Cpath d='M55 95l6-10 6 10z'/%3E%3Cpath d='M40 45h14M47 38v14'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* Thin dark scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #374248 transparent;
+}
+
+@keyframes btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@layer components {
+  .input {
+    @apply block w-full rounded-xl border border-[#2f3e47] bg-panel-3/70 px-3 py-2 text-sm text-ink transition-[border-color,box-shadow,background-color] duration-150 placeholder:text-ink-2 hover:border-[#3d4e58] focus:border-wa focus:bg-panel-3 focus:outline-none disabled:opacity-60;
+  }
+  .input:focus {
+    box-shadow: 0 0 0 3px rgb(0 168 132 / 0.18);
+  }
+
+  /*
+   * Buttons. One base, four looks:
+   *   .btn          everyday action (Cancel, Edit, Show)
+   *   .btn-primary  the main action on a screen (Save, Send)
+   *   .btn-danger   delete / remove: soft red, filled red on hover
+   *   .btn-ghost    low-key action (+ Add step)
+   * Size modifiers: .btn-sm (compact), .btn-pill (round chips in the chat header).
+   * Add aria-busy={pending} to show a spinner while saving.
+   */
+  .btn,
+  .btn-primary,
+  .btn-danger,
+  .btn-ghost {
+    @apply relative inline-flex cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 py-2 text-sm font-medium leading-5 transition-[transform,background-color,border-color,color,box-shadow] duration-150 ease-out;
+  }
+  .btn:hover:not(:disabled),
+  .btn-primary:hover:not(:disabled),
+  .btn-danger:hover:not(:disabled),
+  .btn-ghost:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+  .btn:active:not(:disabled),
+  .btn-primary:active:not(:disabled),
+  .btn-danger:active:not(:disabled),
+  .btn-ghost:active:not(:disabled) {
+    transform: translateY(0) scale(0.98);
+  }
+  .btn:focus-visible,
+  .btn-primary:focus-visible,
+  .btn-danger:focus-visible,
+  .btn-ghost:focus-visible,
+  .icon-btn:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--color-panel), 0 0 0 4px rgb(0 168 132 / 0.7);
+  }
+  .btn:disabled,
+  .btn-primary:disabled,
+  .btn-danger:disabled,
+  .btn-ghost:disabled {
+    @apply cursor-not-allowed opacity-50 shadow-none;
+  }
+
+  .btn {
+    @apply border-[#2f3e47] bg-[#1a252c] text-slate-800 hover:border-wa/70 hover:bg-[#1f2c33] hover:text-white;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  }
+  .btn-primary {
+    @apply border-[#13b88f] font-semibold text-[#05231c];
+    background-image: linear-gradient(180deg, #19cfa2 0%, #00a884 100%);
+    box-shadow: 0 6px 16px -6px rgb(0 168 132 / 0.65), inset 0 1px 0 rgb(255 255 255 / 0.25);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background-image: linear-gradient(180deg, #2ee0b2 0%, #06b98f 100%);
+    box-shadow: 0 10px 22px -8px rgb(0 168 132 / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.3);
+  }
+  .btn-danger {
+    @apply border-red-600/40 bg-red-600/10 text-red-700 hover:border-red-600 hover:bg-red-600 hover:text-white;
+  }
+  .btn-danger:hover:not(:disabled) {
+    box-shadow: 0 6px 16px -6px rgb(234 75 90 / 0.6);
+  }
+  .btn-ghost {
+    @apply border-dashed border-[#2f3e47] bg-transparent text-ink-2 hover:border-wa/60 hover:bg-wa/5 hover:text-emerald-700;
+  }
+
+  /* Sizes */
+  .btn-sm {
+    @apply gap-1 rounded-lg px-2.5 py-1 text-xs;
+  }
+  .btn-pill {
+    @apply gap-1.5 rounded-full px-3 py-1.5 text-xs;
+  }
+  /* Coloured chips for the chat header */
+  .tone-wa {
+    @apply border-wa/40 bg-wa/10 text-emerald-700 hover:border-wa hover:bg-wa/20 hover:text-emerald-800;
+  }
+  .tone-amber {
+    @apply border-amber-700/40 bg-amber-700/10 text-amber-700 hover:border-amber-700 hover:bg-amber-700/20 hover:text-amber-800;
+  }
+
+  /* Spinner while saving */
+  [aria-busy="true"].btn,
+  [aria-busy="true"].btn-primary,
+  [aria-busy="true"].btn-danger,
+  [aria-busy="true"].btn-ghost {
+    @apply cursor-progress;
+  }
+  [aria-busy="true"].btn::before,
+  [aria-busy="true"].btn-primary::before,
+  [aria-busy="true"].btn-danger::before,
+  [aria-busy="true"].btn-ghost::before {
+    content: "";
+    width: 0.9em;
+    height: 0.9em;
+    border-radius: 9999px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    animation: btn-spin 0.7s linear infinite;
+  }
+
+  .card {
+    @apply rounded-2xl border border-[#24323a] bg-panel p-5;
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.018), transparent 40%);
+    box-shadow: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 10px 30px -18px rgb(0 0 0 / 0.7);
+  }
+  .label {
+    @apply mb-1 block text-xs font-medium uppercase tracking-wide text-wa;
+  }
+  .th {
+    @apply px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-ink-2;
+  }
+  .td {
+    @apply px-3 py-2.5 text-sm text-slate-700;
+  }
+  /* First column (usually the lead or member name) stands out */
+  .td:first-child {
+    @apply font-medium text-ink;
+  }
+  .icon-btn {
+    @apply inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-2 transition-[background-color,color,transform] duration-150 hover:bg-panel-3 hover:text-ink active:scale-95 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+}

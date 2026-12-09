@@ -1,0 +1,185 @@
+import { ActionForm } from "@/components/action-form";
+import { requireAdmin } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { poolWhere, teamQueueProgress } from "@/lib/leads/queue";
+import { formatNumber } from "@/lib/leads/summary";
+import { getAutoTransferNumber, getNewLeadAssignment, getQueueBatchSize, getTransferTemplateId, SETTINGS } from "@/lib/settings";
+import {
+  addTransferNumber, createUser, releaseAgentQueue, removeTransferNumber, updateQueueSettings, updateTransferSettings, updateUser,
+} from "../actions";
+
+export const metadata = { title: "Team · Visa Leads CRM" };
+
+export default async function UsersPage() {
+  const me = await requireAdmin();
+  const [users, brands, batchSize, assignment, progress, waiting, autoNumber, transferTemplateId, templates] = await Promise.all([
+    db.user.findMany({
+      orderBy: [{ active: "desc" }, { name: "asc" }],
+      include: { brands: true, transferNumbers: { orderBy: { createdAt: "asc" } } },
+    }),
+    db.brand.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    getQueueBatchSize(),
+    getNewLeadAssignment(),
+    teamQueueProgress(),
+    db.lead.count({ where: poolWhere() }),
+    getAutoTransferNumber(),
+    getTransferTemplateId(),
+    db.messageTemplate.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true, paramCount: true } }),
+  ]);
+
+  const BrandBoxes = ({ selected }: { selected: string[] }) => (
+    <div className="flex flex-wrap gap-3 text-sm">
+      {brands.map((b) => (
+        <label key={b.id} className="flex items-center gap-1">
+          <input type="checkbox" name="brandIds" value={b.id} defaultChecked={selected.includes(b.id)} /> {b.name}
+        </label>
+      ))}
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-2xl font-semibold">Team</h1>
+      <p className="text-sm text-slate-500">Admins see every brand. Agents see the brands ticked below, plus any lead assigned to them.</p>
+
+      <section className="card max-w-2xl" aria-label="Queue settings">
+        <h2 className="mb-2 font-semibold">Lead queue</h2>
+        <ActionForm action={updateQueueSettings} submitLabel="Save queue settings">
+          <label className="flex items-center gap-3 text-sm">
+            <span className="w-56">Leads per &ldquo;Get next&rdquo; batch</span>
+            <input name="queueBatchSize" type="number" min={SETTINGS.queueBatchSize.min} max={SETTINGS.queueBatchSize.max} defaultValue={batchSize} className="input w-24" aria-label="Batch size" />
+          </label>
+          <fieldset className="space-y-1 text-sm">
+            <legend className="mb-1">New WhatsApp leads</legend>
+            <label className="flex items-center gap-2">
+              <input type="radio" name="newLeadAssignment" value="queue" defaultChecked={assignment === "queue"} />
+              Wait in the pool until an agent clicks &ldquo;Get next leads&rdquo; (recommended)
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="radio" name="newLeadAssignment" value="round_robin" defaultChecked={assignment === "round_robin"} />
+              Give to agents automatically, in turn (round-robin)
+            </label>
+          </fieldset>
+          <p className="text-xs text-slate-500">
+            {waiting} lead{waiting === 1 ? "" : "s"} waiting in the pool now. Unfinished queue leads go back to the pool at midnight (Pakistan time).
+          </p>
+        </ActionForm>
+      </section>
+
+      <section className="card max-w-2xl" aria-label="Chat transfer settings">
+        <h2 className="mb-1 font-semibold">Chat transfer</h2>
+        <p className="mb-3 text-sm text-slate-500">
+          Chats can be moved from the brand&apos;s CRM number to a team WhatsApp number that isn&apos;t connected to the CRM.
+          Each member&apos;s own numbers are set below. The bot&apos;s automatic transfers (after the Documents step) go to this number:
+        </p>
+        <ActionForm action={updateTransferSettings} submitLabel="Save transfer settings">
+          <label className="flex flex-wrap items-center gap-3 text-sm">
+            <span className="w-56">Auto-transfer number</span>
+            <input
+              name="autoTransferNumber"
+              defaultValue={autoNumber}
+              className="input w-60"
+              placeholder="e.g. 0300 1234567"
+              aria-label="Auto-transfer number"
+            />
+            {autoNumber && <span className="text-xs text-slate-500">{formatNumber(autoNumber)}</span>}
+          </label>
+          <label className="flex flex-wrap items-center gap-3 text-sm">
+            <span className="w-56">Template when the 24h window is closed</span>
+            <select name="transferTemplateId" defaultValue={transferTemplateId} className="input w-60" aria-label="Transfer template">
+              <option value="">None (don&apos;t tell the client)</option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </select>
+          </label>
+          <p className="text-xs text-slate-500">
+            Inside the 24-hour window the client gets the &ldquo;transfer message&rdquo; from Bot → Messages (free). After it, only a
+            Meta-approved template can be sent; its values are filled in order: client name, brand, new number with link.
+          </p>
+        </ActionForm>
+      </section>
+
+      {users.map((u) => {
+        const q = progress.get(u.id);
+        return (
+        <section key={u.id} className="card">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <span className="font-medium">{u.name}</span>
+            <span className="text-sm text-slate-500">{u.email}</span>
+            {!u.active && <span className="rounded bg-slate-200 px-2 text-xs">inactive</span>}
+            {u.id === me.id && <span className="rounded bg-sky-100 px-2 text-xs text-sky-800">you</span>}
+            {u.role === "AGENT" && (
+              <span className="ml-auto flex items-center gap-2 text-xs text-slate-600" data-testid="agent-queue-progress">
+                Today: {q?.doneToday ?? 0} done · {q?.open ?? 0} in queue
+                {(q?.open ?? 0) > 0 && (
+                  <form action={releaseAgentQueue.bind(null, u.id)}>
+                    <button className="btn btn-sm" type="submit" title="Put this agent's unfinished leads back in the pool now">
+                      Release
+                    </button>
+                  </form>
+                )}
+              </span>
+            )}
+          </div>
+          <ActionForm action={updateUser.bind(null, u.id)} className="space-y-2">
+            <div className="flex flex-wrap items-center gap-4 text-sm">
+              <select name="role" defaultValue={u.role} className="input w-32" aria-label="Role">
+                <option value="AGENT">Agent</option>
+                <option value="ADMIN">Admin</option>
+              </select>
+              <label className="flex items-center gap-1"><input type="checkbox" name="active" defaultChecked={u.active} /> Active</label>
+              <input name="password" type="password" className="input w-64" placeholder="New password (leave empty to keep)" autoComplete="new-password" aria-label="New password" />
+              <input
+                name="alertEmail"
+                type="email"
+                defaultValue={u.alertEmail ?? ""}
+                className="input w-64"
+                placeholder={`Warnings email (default ${u.email})`}
+                aria-label="Warning email"
+                title="Where this person's warnings go, e.g. chats about to pass 24 hours"
+              />
+            </div>
+            <BrandBoxes selected={u.brands.map((b) => b.brandId)} />
+          </ActionForm>
+          <div className="mt-3 border-t border-line pt-3" data-testid="transfer-numbers">
+            <div className="label">Transfer numbers</div>
+            {u.transferNumbers.length === 0 && <p className="mb-2 text-sm text-slate-500">None yet. {u.name} can&apos;t transfer chats until a number is added.</p>}
+            <ul className="mb-2 flex flex-wrap gap-2">
+              {u.transferNumbers.map((n) => (
+                <li key={n.id} className="flex items-center gap-2 rounded-full bg-panel-2 py-1 pl-3 pr-1 text-sm">
+                  <span>{formatNumber(n.number)}</span>
+                  {n.label && <span className="text-xs text-slate-500">{n.label}</span>}
+                  <form action={removeTransferNumber.bind(null, n.id)}>
+                    <button className="flex h-6 w-6 items-center justify-center rounded-full text-slate-500 hover:bg-panel-3 hover:text-red-600" type="submit" aria-label={`Remove ${formatNumber(n.number)}`} title="Remove">×</button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+            <ActionForm action={addTransferNumber.bind(null, u.id)} submitLabel="Add number" resetOnSuccess className="flex flex-wrap items-center gap-2">
+              <input name="number" className="input w-52" placeholder="0300 1234567" aria-label={`New transfer number for ${u.name}`} />
+              <input name="label" className="input w-40" placeholder="Label (optional)" aria-label="Number label" />
+            </ActionForm>
+          </div>
+        </section>
+        );
+      })}
+
+      <section className="card max-w-2xl">
+        <h2 className="mb-2 font-semibold">Add a team member</h2>
+        <ActionForm action={createUser} submitLabel="Create user" resetOnSuccess>
+          <div className="grid gap-2 md:grid-cols-2">
+            <input name="name" className="input" placeholder="Full name" aria-label="Full name" />
+            <input name="email" type="email" className="input" placeholder="Email" aria-label="Email" />
+            <input name="password" type="password" className="input" placeholder="Password (min 10 characters)" autoComplete="new-password" aria-label="Password" />
+            <select name="role" defaultValue="AGENT" className="input" aria-label="Role">
+              <option value="AGENT">Agent</option>
+              <option value="ADMIN">Admin</option>
+            </select>
+          </div>
+          <BrandBoxes selected={[]} />
+        </ActionForm>
+      </section>
+    </div>
+  );
+}

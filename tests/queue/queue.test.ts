@@ -1,0 +1,169 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { LeadStatus } from "@prisma/client";
+import { db } from "@/lib/db";
+import { getMyQueue, markDone, pullNextBatch, QueueError, releaseUnfinished } from "@/lib/leads/queue";
+import { setSetting } from "@/lib/settings";
+import { createTestBrand, resetDb } from "../helpers/db";
+
+let brandId: string;
+let otherBrandId: string;
+let n = 0;
+
+async function agent(name: string, brands: string[]) {
+  return db.user.create({
+    data: {
+      name,
+      email: `${name.toLowerCase().replace(/\s/g, "")}@test.local`,
+      passwordHash: "x",
+      role: "AGENT",
+      brands: { create: brands.map((b) => ({ brandId: b })) },
+    },
+  });
+}
+
+async function lead(over: Partial<{ brandId: string; status: LeadStatus; botPaused: boolean; optedOut: boolean; assignedAgentId: string; createdAt: Date; name: string }> = {}) {
+  n++;
+  return db.lead.create({
+    data: {
+      brandId: over.brandId ?? brandId,
+      waNumber: `92300${String(n).padStart(7, "0")}`,
+      name: over.name ?? `Lead ${n}`,
+      status: over.status ?? "NEW",
+      botPaused: over.botPaused ?? false,
+      optedOut: over.optedOut ?? false,
+      assignedAgentId: over.assignedAgentId,
+      createdAt: over.createdAt ?? new Date(Date.now() - (1000 - n) * 60_000),
+    },
+  });
+}
+
+beforeEach(async () => {
+  await resetDb();
+  brandId = (await createTestBrand()).id;
+  otherBrandId = (await db.brand.create({ data: { slug: "other", name: "Other Brand", officeHours: {} } })).id;
+  await setSetting("queueBatchSize", 3);
+});
+
+describe("get next leads", () => {
+  it("gives the batch size, people-who-asked-for-a-person first, then booked calls, then oldest", async () => {
+    const a = await agent("Agent A", [brandId]);
+    const oldest = await lead({ createdAt: new Date("2026-01-01") });
+    await lead({ createdAt: new Date("2026-02-01") });
+    const booked = await lead({ status: "CONSULTATION_BOOKED", createdAt: new Date("2026-03-01") });
+    const wantsPerson = await lead({ botPaused: true, createdAt: new Date("2026-04-01") });
+
+    expect(await pullNextBatch(a.id)).toEqual({ taken: 3 });
+    const q = await getMyQueue(a.id);
+    expect(q.map((i) => i.leadId)).toEqual(expect.arrayContaining([wantsPerson.id, booked.id, oldest.id]));
+    expect(q).toHaveLength(3);
+    // taken leads are now assigned to the agent
+    expect((await db.lead.findUniqueOrThrow({ where: { id: oldest.id } })).assignedAgentId).toBe(a.id);
+  });
+
+  it("only takes waiting leads from the agent's own brands", async () => {
+    const a = await agent("Agent A", [brandId]);
+    const other = await agent("Agent B", [brandId]);
+    await lead({ brandId: otherBrandId });
+    await lead({ optedOut: true });
+    await lead({ status: "CLIENT" });
+    await lead({ status: "NOT_INTERESTED" });
+    await lead({ assignedAgentId: other.id });
+    const good = await lead();
+    expect(await pullNextBatch(a.id)).toEqual({ taken: 1 });
+    expect((await getMyQueue(a.id))[0].leadId).toBe(good.id);
+  });
+
+  it("refuses the next batch until the current one is finished", async () => {
+    const a = await agent("Agent A", [brandId]);
+    await lead();
+    await lead();
+    await pullNextBatch(a.id);
+    await expect(pullNextBatch(a.id)).rejects.toThrow(/Finish your current 2 leads first/);
+  });
+
+  it("returns 0 when nothing is waiting", async () => {
+    const a = await agent("Agent A", [brandId]);
+    expect(await pullNextBatch(a.id)).toEqual({ taken: 0 });
+  });
+
+  it("an agent with no brands gets a clear message", async () => {
+    const a = await agent("Agent A", []);
+    await expect(pullNextBatch(a.id)).rejects.toBeInstanceOf(QueueError);
+  });
+
+  it("two agents clicking at the same moment never get the same lead", async () => {
+    await setSetting("queueBatchSize", 5);
+    const a = await agent("Agent A", [brandId]);
+    const b = await agent("Agent B", [brandId]);
+    for (let i = 0; i < 6; i++) await lead();
+    const [ra, rb] = await Promise.all([pullNextBatch(a.id), pullNextBatch(b.id)]);
+    expect(ra.taken + rb.taken).toBe(6);
+    const ids = [...(await getMyQueue(a.id)), ...(await getMyQueue(b.id))].map((i) => i.leadId);
+    expect(new Set(ids).size).toBe(6);
+  });
+});
+
+describe("done", () => {
+  it("requires the status to be changed from New", async () => {
+    const a = await agent("Agent A", [brandId]);
+    const l = await lead();
+    await pullNextBatch(a.id);
+    await expect(markDone(a.id, l.id)).rejects.toThrow(/Change the lead's status first/);
+    await db.lead.update({ where: { id: l.id }, data: { status: "CONTACTED" } });
+    await markDone(a.id, l.id);
+    expect(await getMyQueue(a.id)).toHaveLength(0);
+  });
+
+  it("can't mark someone else's queue lead", async () => {
+    const a = await agent("Agent A", [brandId]);
+    const b = await agent("Agent B", [brandId]);
+    const l = await lead({ status: "CONTACTED" });
+    await pullNextBatch(a.id);
+    await expect(markDone(b.id, l.id)).rejects.toThrow(/isn't in your queue/);
+  });
+
+  it("unlocks the next batch once all are done", async () => {
+    const a = await agent("Agent A", [brandId]);
+    const first = [await lead(), await lead(), await lead()];
+    await lead();
+    await pullNextBatch(a.id);
+    for (const l of first) {
+      await db.lead.update({ where: { id: l.id }, data: { status: "QUALIFIED" } });
+      await markDone(a.id, l.id);
+    }
+    expect(await pullNextBatch(a.id)).toEqual({ taken: 1 });
+    expect((await getMyQueue(a.id))[0].batch).toBe(2);
+  });
+});
+
+describe("midnight release", () => {
+  it("puts unfinished leads back; untouched ones become unassigned, worked ones stay with the agent", async () => {
+    const a = await agent("Agent A", [brandId]);
+    const untouched = await lead({ createdAt: new Date("2026-01-01") });
+    const worked = await lead({ createdAt: new Date("2026-01-02") });
+    await pullNextBatch(a.id);
+    await db.lead.update({ where: { id: worked.id }, data: { status: "CONTACTED" } });
+
+    expect(await releaseUnfinished()).toEqual({ released: 2 });
+    expect(await getMyQueue(a.id)).toHaveLength(0);
+    expect((await db.lead.findUniqueOrThrow({ where: { id: untouched.id } })).assignedAgentId).toBeNull();
+    expect((await db.lead.findUniqueOrThrow({ where: { id: worked.id } })).assignedAgentId).toBe(a.id);
+
+    // the untouched lead is back in the pool for anyone
+    const b = await agent("Agent B", [brandId]);
+    expect(await pullNextBatch(b.id)).toEqual({ taken: 1 });
+  });
+
+  it("can release just one agent (admin Release button)", async () => {
+    await setSetting("queueBatchSize", 1);
+    const a = await agent("Agent A", [brandId]);
+    const b = await agent("Agent B", [brandId]);
+    await lead();
+    await lead();
+    await pullNextBatch(a.id);
+    await pullNextBatch(b.id);
+    expect(await releaseUnfinished(new Date(), a.id)).toEqual({ released: 1 });
+    expect(await getMyQueue(a.id)).toHaveLength(0);
+    expect(await getMyQueue(b.id)).toHaveLength(1);
+  });
+});

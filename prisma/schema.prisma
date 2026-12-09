@@ -1,0 +1,475 @@
+// Database schema for the Visa Leads CRM.
+// After changing this file run: npm run db:migrate
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────── Enums ─────────────
+
+enum Role {
+  ADMIN
+  AGENT
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  CONSULTATION_BOOKED
+  CLIENT
+  NOT_INTERESTED
+  TRANSFERRED // moved to a team WhatsApp number outside the CRM
+}
+
+enum VisaType {
+  STUDENT
+  VISITOR
+  WORK
+  FAMILY
+  OTHER
+}
+
+enum Timeline {
+  WITHIN_3_MONTHS
+  MONTHS_3_TO_6
+  MONTHS_6_PLUS
+  NOT_SURE
+}
+
+enum Channel {
+  WHATSAPP_DIRECT
+  IG_COMMENT
+  IG_DM
+  FB_COMMENT
+  MESSENGER
+  AD
+}
+
+enum Direction {
+  INBOUND
+  OUTBOUND
+}
+
+enum MessageStatus {
+  RECEIVED
+  QUEUED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+enum TaskType {
+  CONSULTATION_CALLBACK
+  HUMAN_HANDOFF
+}
+
+enum FollowUpStatus {
+  PENDING
+  SENT
+  CANCELLED
+  FAILED
+}
+
+// ───────────── Brands & configuration ─────────────
+
+model Brand {
+  id                  String   @id @default(cuid())
+  slug                String   @unique
+  name                String
+  active              Boolean  @default(true)
+  // Bot on/off for this brand. When off, messages are still saved and agents reply by hand.
+  botEnabled          Boolean  @default(true)
+  timezone            String   @default("Asia/Karachi")
+  // WhatsApp Cloud API
+  waPhoneNumberId     String?  @unique
+  waDisplayNumber     String? // e.g. 923001234567 (digits only, used for wa.me links)
+  // Facebook / Instagram (used in Phase 3)
+  fbPageId            String?  @unique
+  igAccountId         String?  @unique
+  // Name of the .env variable that holds this brand's page access token (never the token itself)
+  pageTokenEnvKey     String?
+  // { "mon": [["10:00","19:00"]], ..., "sun": [] }
+  officeHours         Json
+  checklistFileName   String?
+  checklistFile       Bytes?
+  commentKeywords     String[] @default(["visa"])
+  publicReplyVariants String[] @default([])
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  texts       BotText[]
+  leads       Lead[]
+  users       UserBrand[]
+  templates   MessageTemplate[]
+  touchpoints Touchpoint[]
+  botSteps    BotStep[]
+  botFaqs     BotFaq[]
+}
+
+// All bot wording, editable per brand and language without code changes.
+// brandId = null means the default text used by every brand.
+model BotText {
+  id      String  @id @default(cuid())
+  brandId String?
+  brand   Brand?  @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  locale  String  @default("en")
+  key     String
+  body    String
+
+  @@unique([brandId, locale, key])
+}
+
+model MessageTemplate {
+  id         String  @id @default(cuid())
+  brandId    String?
+  brand      Brand?  @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  name       String // exactly as approved in Meta
+  language   String  @default("en")
+  category   String  @default("MARKETING")
+  preview    String // body text with {{1}} placeholders, shown in the dashboard
+  paramCount Int     @default(0)
+  active     Boolean @default(true)
+
+  @@unique([brandId, name, language])
+}
+
+// ───────────── Users ─────────────
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(AGENT)
+  active       Boolean  @default(true)
+  /// Where this person's warnings go (e.g. "chat window closing"). Empty = their login email.
+  alertEmail   String?
+  createdAt    DateTime @default(now())
+
+  transferNumbers TransferNumber[]
+  transfersMade   ChatTransfer[]   @relation("TransferredBy")
+  transfersOwned  ChatTransfer[]   @relation("TransferOwner")
+  brands          UserBrand[]
+  assignedLeads   Lead[]           @relation("AssignedAgent")
+  workingOn       Lead[]           @relation("WorkingOn")
+  tasks           Task[]
+  notes           Note[]
+  sentMessages    Message[]
+  queueItems      QueueItem[]
+}
+
+// ───────────── Agent queue ("get next 5 leads") ─────────────
+
+// One lead handed to one agent in a batch. A lead can be in only ONE open queue item at a time
+// (enforced by a partial unique index in the migration). Open = doneAt and releasedAt both empty.
+model QueueItem {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  leadId     String
+  lead       Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  batch      Int // 1st, 2nd, 3rd batch of the day for this agent
+  assignedAt DateTime  @default(now())
+  doneAt     DateTime?
+  releasedAt DateTime? // put back in the waiting pool unfinished (midnight)
+
+  @@index([userId, doneAt, releasedAt])
+  @@index([leadId])
+}
+
+// Settings an admin can change from the dashboard (e.g. queue batch size).
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model UserBrand {
+  userId  String
+  brandId String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  brand   Brand  @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@id([userId, brandId])
+}
+
+// ───────────── Leads ─────────────
+
+model Lead {
+  id              String     @id @default(cuid())
+  brandId         String
+  brand           Brand      @relation(fields: [brandId], references: [id])
+  waNumber        String // E.164 digits without '+', e.g. 923001234567
+  name            String?
+  profileName     String? // WhatsApp profile name (as shown in the user's WhatsApp)
+  city            String?
+  visaType        VisaType?
+  timeline        Timeline?
+  status          LeadStatus @default(NEW)
+  sourceChannel   Channel    @default(WHATSAPP_DIRECT)
+  sourceDetail    String? // e.g. "student visa ad" detected from the first message
+  campaignRef     String? // ad id / ctwa source id / ref code
+  assignedAgentId String?
+  assignedAgent   User?      @relation("AssignedAgent", fields: [assignedAgentId], references: [id], onDelete: SetNull)
+  // Live "who is working on this chat": refreshed every ~20s while a team member has it open
+  workingById     String?
+  workingBy       User?      @relation("WorkingOn", fields: [workingById], references: [id], onDelete: SetNull)
+  workingAt       DateTime?
+  tags            String[]   @default([])
+  locale          String     @default("en")
+  // Every answer the lead gave to the bot script, by question label, e.g. {"Visa type": "Student"}
+  answers         Json       @default("{}")
+  // Bot state
+  botStep         String     @default("START")
+  botPaused       Boolean    @default(false)
+  // Timestamps
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  lastMessageAt   DateTime?
+  lastInboundAt   DateTime? // drives the 24-hour customer service window
+  firstResponseAt DateTime? // first outbound by bot or agent (for reports)
+  nextFollowUpAt  DateTime?
+  awayNoticeAt    DateTime? // last time the out-of-hours message was sent
+  /// Chat moved to a team WhatsApp number outside the CRM
+  transferredAt   DateTime?
+  transferNumber  String?
+  /// Files received while the bot's Documents step was waiting
+  docsReceived    Int        @default(0)
+  /// 24-hour window warnings already sent for the current window: 0 none, 1 at 22h, 2 at 23h
+  windowWarnLevel Int        @default(0)
+  optedOut        Boolean    @default(false)
+  optedOutAt      DateTime?
+  consentAt       DateTime? // when the person first messaged us
+
+  messages    Message[]
+  notes       Note[]
+  tasks       Task[]
+  followUps   FollowUp[]
+  touchpoints Touchpoint[]
+  queueItems  QueueItem[]
+  mediaFiles  MediaFile[]
+  transfers   ChatTransfer[]
+
+  @@unique([brandId, waNumber])
+  @@index([status])
+  @@index([createdAt])
+  @@index([assignedAgentId])
+}
+
+model Message {
+  id            String        @id @default(cuid())
+  leadId        String
+  lead          Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  direction     Direction
+  type          String // text | interactive | button_reply | list_reply | document | template | other
+  body          String
+  payload       Json?
+  metaMessageId String?       @unique
+  status        MessageStatus @default(QUEUED)
+  error         String?
+  templateName  String?
+  /// Photo, video, voice note, document or sticker attached to this message
+  mediaId       String?       @unique
+  media         MediaFile?    @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+  sentByUserId  String? // null = bot
+  sentBy        User?         @relation(fields: [sentByUserId], references: [id], onDelete: SetNull)
+  createdAt     DateTime      @default(now())
+
+  @@index([leadId, createdAt])
+}
+
+model Note {
+  id        String   @id @default(cuid())
+  leadId    String
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  authorId  String?
+  author    User?    @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  body      String
+  createdAt DateTime @default(now())
+}
+
+model Task {
+  id            String    @id @default(cuid())
+  leadId        String
+  lead          Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  type          TaskType
+  preferredSlot String?
+  assignedToId  String?
+  assignedTo    User?     @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+  dueAt         DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([completedAt])
+}
+
+// Phase 2 uses this table; created now so the schema is stable.
+model FollowUp {
+  id           String         @id @default(cuid())
+  leadId       String
+  lead         Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  step         Int // 1, 3 or 7 (days)
+  scheduledAt  DateTime
+  status       FollowUpStatus @default(PENDING)
+  templateName String
+  sentAt       DateTime?
+  error        String?
+
+  @@unique([leadId, step])
+  @@index([status, scheduledAt])
+}
+
+// Phase 3 uses this table: IG/FB comments, IG DMs, Messenger messages.
+model Touchpoint {
+  id                 String    @id @default(cuid())
+  brandId            String
+  brand              Brand     @relation(fields: [brandId], references: [id])
+  channel            Channel
+  externalUserId     String?
+  externalUsername   String?
+  commentId          String?   @unique
+  postId             String?
+  text               String?
+  refCode            String    @unique
+  privateReplySentAt DateTime?
+  publicReplyText    String?
+  leadId             String?
+  lead               Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  createdAt          DateTime  @default(now())
+}
+
+// ───────────── Audit & raw events ─────────────
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String? // null = system/bot
+  action    String // e.g. lead.status_changed, lead.deleted, user.login
+  entity    String
+  entityId  String?
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+}
+
+model WebhookEvent {
+  id          String    @id @default(cuid())
+  source      String // whatsapp | instagram | facebook
+  externalId  String    @unique // Meta message/status id, for de-duplication
+  payload     Json
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+  error       String?
+}
+
+// ───────────── Bot script (editable per brand on the Bot page) ─────────────
+
+enum BotStepType {
+  QUESTION // asks something and saves the answer
+  CHECKLIST // sends the brand's checklist PDF, then continues
+  BOOKING // offers a free consultation, then asks for a call time
+  DOCUMENTS // asks the client to send files; once enough arrive the lead is qualified (and can be auto-transferred)
+}
+
+enum AnswerType {
+  BUTTONS
+  FREE_TEXT
+}
+
+model BotStep {
+  id           String      @id @default(cuid())
+  brandId      String
+  brand        Brand       @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  key          String // stable id used in the conversation state, unique per brand
+  position     Int
+  type         BotStepType
+  label        String // short name shown in the dashboard, e.g. "Visa type"
+  question     String // what the bot says; {{name}} and {{brand}} allowed
+  answerType   AnswerType  @default(FREE_TEXT)
+  options      String[]    @default([]) // button choices (or call times for BOOKING)
+  saveTo       String      @default("custom") // name | city | visaType | timeline | custom
+  enabled      Boolean     @default(true)
+  /// DOCUMENTS: how many files make the lead qualified
+  minFiles     Int         @default(1)
+  /// DOCUMENTS: move the chat to the auto-transfer number once enough files arrive
+  autoTransfer Boolean     @default(true)
+
+  @@unique([brandId, key])
+  @@index([brandId, position])
+}
+
+// Ready answers: if a message contains one of the keywords, the bot replies with the answer.
+model BotFaq {
+  id       String   @id @default(cuid())
+  brandId  String
+  brand    Brand    @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  position Int
+  keywords String[]
+  answer   String
+  enabled  Boolean  @default(true)
+
+  @@index([brandId, position])
+}
+
+/// A file sent or received on WhatsApp. The bytes live here so they're private,
+/// backed up with the database and removed with the lead.
+model MediaFile {
+  id        String   @id @default(cuid())
+  leadId    String
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  kind      String // image | video | audio | document | sticker
+  mimeType  String
+  fileName  String?
+  size      Int
+  /// true for a WhatsApp voice note (recorded in the app), false for an audio file
+  voice     Boolean  @default(false)
+  data      Bytes
+  waMediaId String?
+  createdAt DateTime @default(now())
+  message   Message?
+
+  @@index([leadId])
+}
+
+/// A team member's own WhatsApp number (NOT connected to the CRM) that chats can be moved to.
+model TransferNumber {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  number    String // digits with country code, e.g. 923001234567
+  label     String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, number])
+}
+
+/// Log of every chat transfer (manual by a team member, or automatic by the bot).
+model ChatTransfer {
+  id         String   @id @default(cuid())
+  leadId     String
+  lead       Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  toNumber   String
+  auto       Boolean  @default(false)
+  /// who transferred it; empty for automatic transfers
+  byUserId   String?
+  byUser     User?    @relation("TransferredBy", fields: [byUserId], references: [id], onDelete: SetNull)
+  /// whose transfer number it went to (shows on their Transfers list); empty for automatic transfers
+  ownerId    String?
+  owner      User?    @relation("TransferOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  reason     String
+  /// false if the message telling the client couldn't be sent
+  clientTold Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([ownerId, createdAt])
+  @@index([leadId])
+}
