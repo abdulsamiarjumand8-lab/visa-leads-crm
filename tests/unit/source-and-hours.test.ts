@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { detectSource } from "@/lib/bot/source";
+import { countryOfNumber } from "@/lib/phone-country";
 import { DEFAULT_OFFICE_HOURS, describeOfficeHours, isWithinOfficeHours } from "@/lib/office-hours";
 
 describe("detectSource", () => {
@@ -35,5 +36,32 @@ describe("office hours (Asia/Karachi)", () => {
   });
   it("describes hours", () => {
     expect(describeOfficeHours(DEFAULT_OFFICE_HOURS)).toBe("Mon-Sat 10:00-19:00");
+  });
+});
+
+
+describe("country from the WhatsApp number", () => {
+  it.each([
+    ["923001234567", "PK", "Pakistan"],
+    ["+91 98765 43210", "IN", "India"],
+    ["94771234567", "LK", "Sri Lanka"],
+    ["8801712345678", "BD", "Bangladesh"],
+    ["9779812345678", "NP", "Nepal"],
+    ["971501234567", "AE", "UAE"],
+    ["447700900123", "GB", "United Kingdom"],
+    ["14165551234", "CA", "Canada"],
+    ["12125551234", "US", "United States"],
+    ["77011234567", "KZ", "Kazakhstan"],
+    ["79161234567", "RU", "Russia"],
+  ])("%s → %s", (number, iso, name) => {
+    expect(countryOfNumber(number)).toMatchObject({ iso, name });
+  });
+
+  it("gives the flag", () => {
+    expect(countryOfNumber("923001234567")?.flag).toBe("🇵🇰");
+  });
+
+  it("returns null for an unknown code", () => {
+    expect(countryOfNumber("999123456789")).toBeNull();
   });
 });

@@ -1,6 +1,10 @@
 // Seeds brands, an admin, two agents, a sample template and fake test leads.
 // Safe to run more than once (brands/users are upserted; fake leads are recreated).
 // Usage: npm run db:seed
+//
+// On the live server set SEED_DEMO=false: then only the brands, the sample template and
+// the admin (SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD, both required) are created. No test
+// agents with a known password and no fake leads.
 
 import "dotenv/config";
 import { PrismaClient, type Channel, type LeadStatus, type Timeline, type VisaType } from "@prisma/client";
@@ -64,6 +68,13 @@ async function main() {
   }
 
   // Users
+  const demo = process.env.SEED_DEMO !== "false";
+  if (!demo && (!process.env.SEED_ADMIN_EMAIL || !process.env.SEED_ADMIN_PASSWORD)) {
+    throw new Error("SEED_DEMO=false needs SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD to be set.");
+  }
+  if (!demo && process.env.SEED_ADMIN_PASSWORD!.length < 12) {
+    throw new Error("SEED_ADMIN_PASSWORD must be at least 12 characters on the live server.");
+  }
   const adminEmail = (process.env.SEED_ADMIN_EMAIL || "admin@example.com").toLowerCase();
   const adminPassword = process.env.SEED_ADMIN_PASSWORD || "ChangeMe123!";
   await db.user.upsert({
@@ -71,6 +82,12 @@ async function main() {
     update: {},
     create: { name: "Admin", email: adminEmail, role: "ADMIN", passwordHash: await bcrypt.hash(adminPassword, 10) },
   });
+  await seedTemplate();
+  if (!demo) {
+    console.log(`Seeded ${brands.length} brands and the admin (${adminEmail}). No demo agents or fake leads.`);
+    return;
+  }
+
   const agentHash = await bcrypt.hash("AgentPass123!", 10);
   const agent1 = await db.user.upsert({
     where: { email: "agent1@example.com" },
@@ -91,21 +108,6 @@ async function main() {
   ];
   for (const [userId, brandId] of links) {
     await db.userBrand.upsert({ where: { userId_brandId: { userId, brandId } }, update: {}, create: { userId, brandId } });
-  }
-
-  // Sample template (must match a template approved in Meta before real use)
-  // (brandId = null means "available for every brand"; Postgres can't upsert on a NULL key, so find-or-create)
-  if (!(await db.messageTemplate.findFirst({ where: { brandId: null, name: "lead_reconnect" } }))) {
-    await db.messageTemplate.create({
-      data: {
-        name: "lead_reconnect",
-        language: "en",
-        category: "MARKETING",
-        preview:
-          "Hi {{1}}, this is {{2}}. We wanted to follow up on your US visa enquiry. Reply to this message to continue the chat.",
-        paramCount: 2,
-      },
-    });
   }
 
   // Fake leads (numbers start with 9230000 so they're clearly not real)
@@ -155,6 +157,23 @@ async function main() {
   console.log(`Seeded ${brands.length} brands, 3 users and ${n} fake leads.`);
   console.log(`Admin login: ${adminEmail} (password from SEED_ADMIN_PASSWORD)`);
   console.log(`Agent logins: agent1@example.com / agent2@example.com (password: AgentPass123!)`);
+}
+
+async function seedTemplate() {
+  // Sample template (must match a template approved in Meta before real use)
+  // (brandId = null means "available for every brand"; Postgres can't upsert on a NULL key, so find-or-create)
+  if (!(await db.messageTemplate.findFirst({ where: { brandId: null, name: "lead_reconnect" } }))) {
+    await db.messageTemplate.create({
+      data: {
+        name: "lead_reconnect",
+        language: "en",
+        category: "MARKETING",
+        preview:
+          "Hi {{1}}, this is {{2}}. We wanted to follow up on your US visa enquiry. Reply to this message to continue the chat.",
+        paramCount: 2,
+      },
+    });
+  }
 }
 
 main()

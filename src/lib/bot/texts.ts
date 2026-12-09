@@ -22,15 +22,17 @@ export const DEFAULT_TEXTS = {
     "Thank you, {{name}}! ✅ Your free consultation request is booked. An adviser will call you ({{slot}}) to confirm the time.",
   ask_slot: "Great! When is the best time for our adviser to call you?",
   ask_question:"Of course. Please type your question and a member of our team will reply here as soon as possible.",
-  handoff: "Sure, I'm connecting you with a member of our team. They'll reply here as soon as possible.",
+  handoff: "Please wait for a while. Our team member is busy right now and will contact you here shortly. 🙏",
+  handover_end:
+    "Thank you! 🙏 So far you were chatting with our AI assistant. Please wait a little, a human agent from our team will talk to you here shortly.",
   away:
     "Thanks for messaging {{brand}}. Our office is closed right now (hours: {{hours}}, Pakistan time). You can continue here and our team will get back to you when we open.",
-  fallback: "Sorry, I didn't quite understand that. Please choose one of the options below, or type *agent* to talk to a person.",
+  fallback: "Please select one of the options below 👇 There's no need to type, just tap an option.",
   media_received: "Thank you, we've received it. A member of our team will take a look.",
   voice_received: "Thanks for your voice message. A member of our team will listen to it and reply here.",
   docs_progress: "Thank you, we've received {{received}} of {{needed}}. Please send the rest here.",
   docs_done: "Thank you, we've received your documents. ✅",
-  docs_reminder: "Please send your documents here as photos or PDF files. Type *agent* if you'd like to talk to a person.",
+  docs_reminder: "Please send your documents here as photos or PDF files.",
   transfer_message:
     "Assalam-o-Alaikum! 🙏 To continue, our adviser will talk to you on this WhatsApp number: {{number}}\n\nTap here to start the chat: {{link}}\n\nThank you for contacting {{brand}}.",
   done: "Thanks, {{name}}! Our team has your details. Is there anything else I can help with?",
@@ -49,7 +51,10 @@ export const TEXT_HELP: Partial<Record<TextKey, string>> = {
   disclaimer: "Always sent with the greeting. Can't be empty.",
   list_button: "Label of the button that opens a list of options (max 20 characters)",
   away: "Sent outside office hours, at most once every 12 hours",
-  fallback: "When the bot doesn't understand the reply",
+  fallback: "When the client types instead of tapping an option (the options are sent again after it)",
+  handoff: "When the client taps Talk to a person. The bot then stays quiet until a team member replies",
+  handover_end:
+    "After the last question: tells the client they were talking to the AI assistant and a person will take over",
   media_received: "When the client sends a photo, video or document (the current question is asked again after it)",
   docs_progress: "Documents step: after each file while more are needed. {{received}} and {{needed}} are the counts",
   docs_done: "Documents step: once enough files have arrived",

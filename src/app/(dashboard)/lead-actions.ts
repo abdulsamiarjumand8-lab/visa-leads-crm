@@ -6,7 +6,7 @@ import { getLeadForUser, requireAdmin, requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { isForward } from "@/lib/bot/engine";
 import { sendToLead, SendBlockedError } from "@/lib/leads/outbound";
-import { markDone, pullNextBatch, QueueError } from "@/lib/leads/queue";
+import { autoAdvance, markDone, pullNextBatch, QueueError, setQueueAuto } from "@/lib/leads/queue";
 import { askStep } from "@/lib/bot/engine";
 import { botContextFor, executeActions } from "@/lib/leads/process-whatsapp";
 import { isWindowOpen } from "@/lib/leads/window";
@@ -45,7 +45,10 @@ export async function changeStatus(leadId: string, form: FormData) {
     await db.lead.update({ where: { id: lead.id }, data: { nextFollowUpAt: null } });
   }
   await audit(user.id, "lead.status_changed", lead.id, { from: lead.status, to: status, forward: isForward(lead.status, status) });
+  // Auto queue mode: setting a status by hand finishes the lead and brings in the next one
+  if (user.role === "AGENT") await autoAdvance(user.id, lead.id);
   done(lead.id);
+  revalidatePath("/chats", "layout");
 }
 
 export async function assignAgent(leadId: string, form: FormData) {
@@ -137,6 +140,21 @@ export async function getNextLeads(): Promise<ActionState> {
     return taken === 0
       ? { ok: "No waiting leads right now. New ones arrive automatically. Try again in a little while." }
       : { ok: `You got ${taken} new lead${taken === 1 ? "" : "s"}.` };
+  } catch (e) {
+    if (e instanceof QueueError) return { error: e.message };
+    throw e;
+  }
+}
+
+/** Manual = batches of 5 with Done; Auto = the next lead comes in as each one gets a status. */
+export async function setQueueMode(auto: boolean): Promise<ActionState> {
+  const user = await requireUser();
+  if (user.role !== "AGENT") return { error: "Only agents have a queue." };
+  try {
+    const { taken } = await setQueueAuto(user.id, auto);
+    revalidatePath("/chats", "layout");
+    if (!auto) return { ok: "Manual mode: finish your leads, then click Get next." };
+    return { ok: taken ? `Auto mode on. You got ${taken} new lead${taken === 1 ? "" : "s"}.` : "Auto mode on. New leads come in as you finish each one." };
   } catch (e) {
     if (e instanceof QueueError) return { error: e.message };
     throw e;
@@ -291,6 +309,7 @@ export async function transferChat(leadId: string, numberId: string): Promise<Ac
     reason: n.userId === user.id ? `Transferred by ${user.name}` : `Transferred by ${user.name} to ${n.user.name}`,
   });
   if (!r.ok) return { error: r.error };
+  if (user.role === "AGENT") await autoAdvance(user.id, lead.id); // Auto queue mode: next lead comes in
   afterTransfer(lead.id);
   return { ok: r.note ? `Transferred. ${r.note}` : "Chat transferred. The client has been sent the new number." };
 }

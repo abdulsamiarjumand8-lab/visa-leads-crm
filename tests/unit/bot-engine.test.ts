@@ -81,11 +81,13 @@ describe("default script", () => {
     expect(updates(all[4])).toMatchObject({ city: "Lahore", status: "QUALIFIED", botStep: "booking" });
     expect(all[4].some((x) => x.type === "send_checklist")).toBe(true);
     expect(all[6]).toContainEqual({ type: "create_task", taskType: "CONSULTATION_CALLBACK", preferredSlot: "Evening" });
-    expect(updates(all[6])).toMatchObject({ status: "QUALIFIED", botStep: "DONE", answers: { "Call time": "Evening" } });
+    expect(updates(all[6])).toMatchObject({ status: "QUALIFIED", botStep: "HUMAN", botPaused: true, answers: { "Call time": "Evening" } });
     expect(all[6].some((x) => x.type === "update_lead" && x.data.status === "CONSULTATION_BOOKED")).toBe(true);
-    // the booking confirmation closes the chat: no extra "anything else?" offer right after it
+    // after the last step the bot says it was the AI assistant and hands the chat to a person
     expect(all[6].filter((x) => x.type === "send_buttons")).toHaveLength(0);
-    expect(state.step).toBe("DONE");
+    expect(sentTexts(all[6]).at(-1)).toMatch(/AI assistant.*human agent/);
+    expect(all[6]).toContainEqual({ type: "create_task", taskType: "HUMAN_HANDOFF" });
+    expect(state.step).toBe("HUMAN");
   });
 
   it("understands typed answers instead of button taps", () => {
@@ -113,13 +115,13 @@ describe("custom scripts", () => {
       q({ key: "nm", label: "Name", question: "Your name please?", saveTo: "name" }),
     ];
     const { all, state } = run([text("hi"), reply("edu:1", "Bachelors"), text("Hira Malik")], ctx({ script }));
-    const ask = all[0].find((x) => x.type === "send_buttons");
-    // 3 options fit as buttons; "Talk to a person" doesn't fit, so it's left out
-    expect(ask && ask.type === "send_buttons" && ask.buttons.map((b) => b.id)).toEqual(["edu:0", "edu:1", "edu:2"]);
+    const ask = all[0].find((x) => x.type === "send_list");
+    // 3 options + "Talk to a person" don't fit in 3 buttons, so they come as a list
+    expect(ask && ask.type === "send_list" && ask.rows.map((b) => b.id)).toEqual(["edu:0", "edu:1", "edu:2", "human"]);
     expect(updates(all[1]).answers).toEqual({ Education: "Bachelors" });
-    expect(updates(all[2])).toMatchObject({ name: "Hira Malik", status: "QUALIFIED", botStep: "DONE" });
-    expect(sentTexts(all[2]).at(-1)).toMatch(/will be in touch/); // no booking step → closing message
-    expect(state.step).toBe("DONE");
+    expect(updates(all[2])).toMatchObject({ name: "Hira Malik", status: "QUALIFIED", botStep: "HUMAN", botPaused: true });
+    expect(sentTexts(all[2]).at(-1)).toMatch(/AI assistant/); // end of the questions → a person takes over
+    expect(state.step).toBe("HUMAN");
   });
 
   it("adds 'Talk to a person' when there are fewer than 3 options", () => {
@@ -162,7 +164,7 @@ describe("ready answers", () => {
 
   it("ignores switched-off ready answers", () => {
     const a = decide(lead({ step: "timeline" }), text("fees"), ctx({ readyAnswers: [{ ...DEFAULT_READY_ANSWERS[0], enabled: false }] }));
-    expect(sentTexts(a)[0]).toMatch(/didn't quite understand/);
+    expect(sentTexts(a)[0]).toMatch(/select one of the options/);
   });
 });
 
@@ -174,9 +176,17 @@ describe("talk to a person", () => {
     expect(a.some((x) => x.type === "notify_agents")).toBe(true);
   });
 
-  it("hands over on typed request", () => {
+  it("typing 'agent' does not hand over: only the option does, and the options are sent again", () => {
     const a = decide(lead({ step: "timeline" }), text("can I talk to an agent please"), ctx());
-    expect(updates(a).botPaused).toBe(true);
+    expect(updates(a).botPaused).toBeUndefined();
+    expect(sentTexts(a)[0]).toMatch(/select one of the options/);
+    const list = a.find((x) => x.type === "send_list");
+    expect(list && list.type === "send_list" && list.rows.at(-1)?.id).toBe("human");
+  });
+
+  it("the person option sends the please-wait message at once", () => {
+    const a = decide(lead({ step: "visa" }), reply("human", "Talk to a person"), ctx());
+    expect(sentTexts(a)[0]).toMatch(/Please wait for a while/);
   });
 
   it("stays silent once paused", () => {
@@ -221,7 +231,7 @@ describe("opt-out", () => {
 describe("fallback, menu and office hours", () => {
   it("replies politely and repeats the question when it does not understand", () => {
     const a = decide(lead({ step: "visa" }), text("asdfgh"), ctx());
-    expect(sentTexts(a)[0]).toMatch(/didn't quite understand/);
+    expect(sentTexts(a)[0]).toMatch(/select one of the options/);
     expect(a.some((x) => x.type === "send_list")).toBe(true);
     expect(updates(a).botStep).toBeUndefined();
   });
@@ -248,7 +258,7 @@ describe("fallback, menu and office hours", () => {
   });
 
   it("ignores images/stickers politely", () => {
-    expect(sentTexts(decide(lead({ step: "timeline" }), { kind: "other" }, ctx()))[0]).toMatch(/didn't quite understand/);
+    expect(sentTexts(decide(lead({ step: "timeline" }), { kind: "other" }, ctx()))[0]).toMatch(/select one of the options/);
   });
 });
 
@@ -356,5 +366,36 @@ describe("documents step", () => {
     const msg = t("transfer_message", { number: "+92 300 1112233", link: "https://wa.me/923001112233" });
     expect(msg).toContain("+92 300 1112233");
     expect(msg).toContain("https://wa.me/923001112233");
+  });
+});
+
+describe("name and city checks", () => {
+  const nameStep = (l: Partial<LeadState> = {}) => lead({ step: "name", ...l });
+
+  it.each(["hey", "ok", "student visa chahiye", "mujhe visa chahiye", "yes"])("does not take %j as a name", (t) => {
+    const a = decide(nameStep(), text(t), ctx());
+    expect(updates(a).name).toBeUndefined();
+    expect(updates(a).botTries).toBe(1);
+    expect(sentTexts(a)[0]).toMatch(/type your name/);
+  });
+
+  it("takes a real name and tidies it", () => {
+    expect(updates(decide(nameStep(), text("muhammad  ali khan"), ctx())).name).toBe("Muhammad Ali Khan");
+  });
+
+  it("after 3 tries it saves what was typed, flags it and moves on", () => {
+    const a = decide(nameStep({ tries: 2 }), text("ok"), ctx());
+    expect(updates(a)).toMatchObject({ name: "ok", answers: { Name: "ok ⚠ please check" }, botStep: "city", botTries: 0 });
+  });
+
+  it.each([["lhr", "Lahore"], ["pindi", "Rawalpindi"], ["Bangalore", "Bengaluru"], ["colombo", "Colombo"], ["dhaka city", "Dhaka"], ["Okara", "Okara"], ["Chiniot", "Chiniot"]])(
+    "city %j → %j",
+    (typed, want) => {
+      expect(updates(decide(lead({ step: "city", name: "Ali" }), text(typed), ctx())).city).toBe(want);
+    },
+  );
+
+  it("does not take a greeting as a city", () => {
+    expect(updates(decide(lead({ step: "city", name: "Ali" }), text("hello"), ctx())).city).toBeUndefined();
   });
 });

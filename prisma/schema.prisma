@@ -151,6 +151,8 @@ model User {
   active       Boolean  @default(true)
   /// Where this person's warnings go (e.g. "chat window closing"). Empty = their login email.
   alertEmail   String?
+  /// Agent queue mode: false = Manual (batches of 5 + Done), true = Auto (a new lead comes as each one is finished)
+  queueAuto    Boolean  @default(false)
   createdAt    DateTime @default(now())
 
   transferNumbers TransferNumber[]
@@ -242,6 +244,8 @@ model Lead {
   transferNumber  String?
   /// Files received while the bot's Documents step was waiting
   docsReceived    Int        @default(0)
+  /// Unusable answers typed for the current bot question (after 3 the bot saves it anyway and moves on)
+  botTries        Int        @default(0)
   /// 24-hour window warnings already sent for the current window: 0 none, 1 at 22h, 2 at 23h
   windowWarnLevel Int        @default(0)
   optedOut        Boolean    @default(false)

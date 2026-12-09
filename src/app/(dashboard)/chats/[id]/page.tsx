@@ -16,6 +16,7 @@ import {
   AskStepControl, DeleteLeadForm, DetailsPanel, LiveChat, ProfileForm, QueueDoneButton, ReplyBox, ScrollToBottom, StatusSelect, TemplateBox,
 } from "./client";
 import { MediaContent } from "./media";
+import { countryOfNumber } from "@/lib/phone-country";
 import { TransferButton, TransferNotice, type TransferOption } from "./transfer";
 
 export const metadata = { title: "Chat · Visa Leads CRM" };
@@ -71,7 +72,10 @@ export default async function ChatPage({ params }: { params: Promise<{ id: strin
     lead.workingById && lead.workingById !== user.id && lead.workingAt && lead.workingAt.getTime() > Date.now() - PRESENCE_WINDOW_MS
       ? db.user.findUnique({ where: { id: lead.workingById }, select: { name: true } })
       : null,
-    db.queueItem.findFirst({ where: { leadId: lead.id, userId: user.id, doneAt: null, releasedAt: null }, select: { id: true } }),
+    db.queueItem.findFirst({
+      where: { leadId: lead.id, userId: user.id, doneAt: null, releasedAt: null },
+      select: { id: true, user: { select: { queueAuto: true } } },
+    }),
     loadScript(lead.brandId),
     // Agents transfer to their own numbers; admins can pick anyone's
     db.transferNumber.findMany({
@@ -116,6 +120,7 @@ export default async function ChatPage({ params }: { params: Promise<{ id: strin
     windowOpen && minutesLeft <= 120 && !lead.optedOut && !["CLIENT", "NOT_INTERESTED", "TRANSFERRED"].includes(lead.status);
   const isAdmin = user.role === "ADMIN";
   const name = lead.name ?? lead.profileName ?? `+${lead.waNumber}`;
+  const country = countryOfNumber(lead.waNumber); // from the number's calling code (the SIM's country)
   const initials = name.startsWith("+") ? "#" : name.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
 
   const avatar = (size: string) => (
@@ -153,7 +158,14 @@ export default async function ChatPage({ params }: { params: Promise<{ id: strin
         {avatar("h-10 w-10")}
         {/* Name keeps at least ~18rem; when the row is too narrow the buttons move to a second line */}
         <div className="min-w-[min(18rem,60%)] flex-1 basis-72">
-          <h1 className="truncate text-base font-semibold text-ink" data-testid="lead-name">{name}</h1>
+          <h1 className="truncate text-base font-semibold text-ink">
+            <span data-testid="lead-name">{name}</span>
+            {country && (
+              <span className="ml-2 text-sm font-normal text-ink-2" title="Country of the WhatsApp number" data-testid="lead-country">
+                {country.flag} {country.name}
+              </span>
+            )}
+          </h1>
           <p className="truncate text-xs text-ink-2">
             {formatNumber(lead.waNumber)} · {lead.brand.name} · {CHANNEL_LABEL[lead.sourceChannel]}
             {lead.sourceDetail && ` (${lead.sourceDetail})`}
@@ -164,7 +176,8 @@ export default async function ChatPage({ params }: { params: Promise<{ id: strin
         </div>
         <div className="flex max-w-full flex-wrap items-center gap-2" data-testid="lead-status-control">
           <StatusSelect leadId={lead.id} status={lead.status} />
-          {myQueueItem && <QueueDoneButton leadId={lead.id} />}
+          {/* In Auto mode setting the status finishes the lead, so there's no Done button */}
+          {myQueueItem && !myQueueItem.user.queueAuto && <QueueDoneButton leadId={lead.id} />}
           {!lead.optedOut && <TransferButton leadId={lead.id} options={transferOptions} current={lead.transferNumber} />}
           {!lead.optedOut && <WhatsAppCallButton leadId={lead.id} phone={lead.waNumber} summary={callSummary} callFrom={lead.brand.waDisplayNumber ? `${lead.brand.name} · ${formatNumber(lead.brand.waDisplayNumber)}` : null} />}
           {!lead.optedOut && (

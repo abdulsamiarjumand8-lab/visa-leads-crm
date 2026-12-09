@@ -175,6 +175,7 @@ export function leadState(lead: Lead): LeadState {
     optedOut: lead.optedOut,
     name: lead.name,
     docsReceived: lead.docsReceived,
+    tries: lead.botTries,
     filled: { name: !!lead.name, city: !!lead.city, visaType: !!lead.visaType, timeline: !!lead.timeline },
   };
 }

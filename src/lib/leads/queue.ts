@@ -1,5 +1,9 @@
-// The agent queue: an agent clicks "Get next 5 leads", works them, presses Done on each,
-// and only then can take the next batch. Unfinished leads go back to the pool at midnight.
+// The agent queue. Two modes, chosen by each agent:
+//  - Manual: the agent clicks "Get next 5 leads", works them, presses Done on each,
+//    and only then can take the next batch.
+//  - Auto: the agent always has up to 5 leads. Setting a lead's status by hand (anything
+//    but New) finishes it and the next waiting lead comes in straight away.
+// Unfinished leads go back to the pool at midnight in both modes.
 
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -48,12 +52,8 @@ export async function getMyQueue(userId: string) {
   return items;
 }
 
-/**
- * Gives the agent the next batch of waiting leads from their brands.
- * Order: leads who asked for a person first, then booked consultations, then oldest first.
- * Uses row locks (SKIP LOCKED) so two agents clicking at the same moment never get the same lead.
- */
-export async function pullNextBatch(userId: string): Promise<{ taken: number }> {
+/** The agent's brands, or an error if they can't take leads. */
+async function agentBrands(userId: string) {
   const user = await db.user.findUnique({
     where: { id: userId },
     include: { brands: { select: { brandId: true } } },
@@ -61,11 +61,17 @@ export async function pullNextBatch(userId: string): Promise<{ taken: number }> 
   if (!user || !user.active) throw new QueueError("Your account is not active.");
   const brandIds = user.brands.map((b) => b.brandId);
   if (brandIds.length === 0) throw new QueueError("You aren't assigned to any brand yet. Ask an admin.");
+  return { user, brandIds };
+}
 
-  const open = await db.queueItem.count({ where: { userId, ...OPEN } });
-  if (open > 0) throw new QueueError(`Finish your current ${open} lead${open === 1 ? "" : "s"} first.`);
-
-  const size = await getQueueBatchSize();
+/**
+ * Hands up to `count` waiting leads from the agent's brands to the agent.
+ * Order: leads who asked for a person first, then booked consultations, then oldest first.
+ * Uses row locks (SKIP LOCKED) so two agents taking leads at the same moment never get the same lead.
+ * `batch` reuses the given number (Auto mode tops up one running batch) or starts a new one.
+ */
+async function takeLeads(userId: string, brandIds: string[], count: number, batch?: number): Promise<number> {
+  if (count <= 0) return 0;
   return db.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<{ id: string }[]>`
       SELECT l.id FROM "Lead" l
@@ -78,26 +84,69 @@ export async function pullNextBatch(userId: string): Promise<{ taken: number }> 
           WHERE q."leadId" = l.id AND q."doneAt" IS NULL AND q."releasedAt" IS NULL
         )
       ORDER BY l."botPaused" DESC, (l.status = 'CONSULTATION_BOOKED') DESC, l."createdAt" ASC
-      LIMIT ${size}
+      LIMIT ${count}
       FOR UPDATE SKIP LOCKED`;
-    if (rows.length === 0) return { taken: 0 };
+    if (rows.length === 0) return 0;
 
-    const batchesToday = await tx.queueItem.findMany({
-      where: { userId, assignedAt: { gte: startOfTodayPkt() } },
-      distinct: ["batch"],
-      select: { batch: true },
-    });
-    const batch = batchesToday.length + 1;
+    if (batch === undefined) {
+      const batchesToday = await tx.queueItem.findMany({
+        where: { userId, assignedAt: { gte: startOfTodayPkt() } },
+        distinct: ["batch"],
+        select: { batch: true },
+      });
+      batch = batchesToday.length + 1;
+    }
 
     const ids = rows.map((r) => r.id);
-    await tx.queueItem.createMany({ data: ids.map((leadId) => ({ userId, leadId, batch })) });
+    await tx.queueItem.createMany({ data: ids.map((leadId) => ({ userId, leadId, batch: batch! })) });
     await tx.lead.updateMany({ where: { id: { in: ids } }, data: { assignedAgentId: userId } });
     await tx.task.updateMany({ where: { leadId: { in: ids }, completedAt: null }, data: { assignedToId: userId } });
     await tx.auditLog.create({
       data: { actorId: userId, action: "queue.pulled", entity: "QueueItem", meta: { count: ids.length, batch } },
     });
-    return { taken: ids.length };
+    return ids.length;
   });
+}
+
+/** Manual mode: gives the agent the next batch, once the current one is finished. */
+export async function pullNextBatch(userId: string): Promise<{ taken: number }> {
+  const { brandIds } = await agentBrands(userId);
+  const open = await db.queueItem.count({ where: { userId, ...OPEN } });
+  if (open > 0) throw new QueueError(`Finish your current ${open} lead${open === 1 ? "" : "s"} first.`);
+  return { taken: await takeLeads(userId, brandIds, await getQueueBatchSize()) };
+}
+
+/** Auto mode: fills the agent's queue back up to the batch size. Does nothing in Manual mode. */
+export async function topUpQueue(userId: string): Promise<{ taken: number }> {
+  const { user, brandIds } = await agentBrands(userId);
+  if (!user.queueAuto) return { taken: 0 };
+  const open = await db.queueItem.findMany({ where: { userId, ...OPEN }, select: { batch: true }, orderBy: { assignedAt: "desc" } });
+  const missing = (await getQueueBatchSize()) - open.length;
+  return { taken: await takeLeads(userId, brandIds, missing, open[0]?.batch) };
+}
+
+/** Switches the agent between Manual and Auto. Turning Auto on fills the queue at once. */
+export async function setQueueAuto(userId: string, auto: boolean): Promise<{ taken: number }> {
+  await db.user.update({ where: { id: userId }, data: { queueAuto: auto } });
+  await db.auditLog.create({ data: { actorId: userId, action: "queue.mode", entity: "User", entityId: userId, meta: { auto } } });
+  return auto ? topUpQueue(userId) : { taken: 0 };
+}
+
+/**
+ * Auto mode: called after the agent sets a lead's status by hand (or transfers the chat).
+ * If the lead is in their queue and has moved on from New, it's finished and the next lead comes in.
+ * The automatic "Contacted" set by sending a reply does not count, so it never calls this.
+ */
+export async function autoAdvance(userId: string, leadId: string): Promise<{ finished: boolean; taken: number }> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { queueAuto: true } });
+  if (!user?.queueAuto) return { finished: false, taken: 0 };
+  const item = await db.queueItem.findFirst({ where: { userId, leadId, ...OPEN }, include: { lead: { select: { status: true } } } });
+  if (!item || item.lead.status === "NEW") return { finished: false, taken: 0 };
+  await db.queueItem.update({ where: { id: item.id }, data: { doneAt: new Date() } });
+  await db.auditLog.create({
+    data: { actorId: userId, action: "queue.done", entity: "Lead", entityId: leadId, meta: { status: item.lead.status, auto: true } },
+  });
+  return { finished: true, ...(await topUpQueue(userId)) };
 }
 
 /** Marks one queue lead as done. The lead's status must have been moved on from "New". */

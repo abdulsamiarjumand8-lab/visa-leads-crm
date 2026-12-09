@@ -475,6 +475,7 @@ function Preview({
         if (d.optedOut !== undefined) next.optedOut = d.optedOut;
         if (d.name) next.name = d.name;
         if (d.docsReceived !== undefined) next.docsReceived = d.docsReceived;
+        if (d.botTries !== undefined) next.tries = d.botTries;
         next.filled = { ...next.filled, ...(d.name && { name: true }), ...(d.city && { city: true }), ...(d.visaType && { visaType: true }), ...(d.timeline && { timeline: true }) };
         if (d.answers) out.push({ from: "system", text: `Saved: ${Object.entries(d.answers).map(([k, v]) => `${k} = ${v}`).join(", ")}` });
         if (d.status) out.push({ from: "system", text: `Status → ${d.status.replace(/_/g, " ").toLowerCase()}` });

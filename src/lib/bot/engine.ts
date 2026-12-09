@@ -4,6 +4,7 @@
 // conversation is unit-testable and the Bot page preview runs this exact code in the browser.
 
 import { LIMITS, type ReadyAnswer, type ScriptStep } from "./script";
+import { checkCity, checkName } from "./name-city";
 import { fill, type TextLookup } from "./texts";
 
 export type VisaType = "STUDENT" | "VISITOR" | "WORK" | "FAMILY" | "OTHER";
@@ -26,6 +27,8 @@ export interface LeadState {
   name: string | null;
   /** Files received so far on the Documents step */
   docsReceived?: number;
+  /** Unusable answers typed for the current name/city question */
+  tries?: number;
   /** Which profile fields already have a value (used to resume after a script change). */
   filled?: Partial<Record<"name" | "city" | "visaType" | "timeline", boolean>>;
 }
@@ -58,6 +61,7 @@ export type LeadUpdate = Partial<{
   status: LeadStatus;
   awayNoticeSent: boolean;
   docsReceived: number;
+  botTries: number;
 }>;
 
 export type Action =
@@ -82,17 +86,10 @@ export const OPT_OUT_WORDS = [
 ];
 export const OPT_IN_WORDS = ["start", "subscribe", "unstop"];
 const MENU_WORDS = ["menu", "start over", "restart", "main menu", "hi", "hello", "salam", "aoa"];
-const HUMAN_PATTERNS = [
-  /\b(agent|human|person|representative|consultant|adviser|advisor|someone)\b/,
-  /\btalk to\b/,
-  /\bcall me\b/,
-  /\bbaat\b/,
-];
 
 export const isOptOut = (text: string) => OPT_OUT_WORDS.includes(bare(text));
 export const isOptIn = (text: string) => OPT_IN_WORDS.includes(bare(text));
 const isMenu = (text: string) => MENU_WORDS.includes(bare(text));
-const wantsHuman = (text: string) => HUMAN_PATTERNS.some((p) => p.test(norm(text)));
 
 export function matchVisa(text: string): VisaType | null {
   const s = norm(text);
@@ -113,10 +110,8 @@ export function matchTimeline(text: string): Timeline | null {
   return null;
 }
 
-const NAME_RE = /^[\p{L}][\p{L}' .-]{1,59}$/u;
-const CITY_RE = /^[\p{L}][\p{L}' .-]{1,49}$/u;
-const titleCase = (s: string) =>
-  norm(s).replace(/(^|[\s-])(\p{L})/gu, (_, sep: string, c: string) => sep + c.toUpperCase());
+/** After this many unusable name/city answers the bot saves what was typed and moves on. */
+export const MAX_TRIES = 3;
 
 const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
@@ -126,11 +121,14 @@ function humanButton(t: TextLookup): Button {
   return { id: "human", title: t("btn_human") };
 }
 
-/** Buttons when the choices fit WhatsApp's 3-button limit, otherwise a list. "Talk to a person" is added where it fits. */
+/**
+ * The choices plus "Talk to a person", always. Up to 2 choices fit WhatsApp's 3 buttons
+ * (2 + the person button); more become a list (up to 9 + the person row).
+ */
 function choices(t: TextLookup, text: string, ids: string[], titles: string[]): Action {
-  if (titles.length <= LIMITS.buttons) {
+  if (titles.length < LIMITS.buttons) {
     const buttons = titles.map((title, i) => ({ id: ids[i], title: cut(title, LIMITS.buttonChars) }));
-    if (buttons.length < LIMITS.buttons) buttons.push(humanButton(t));
+    buttons.push(humanButton(t));
     return { type: "send_buttons", text, buttons };
   }
   const rows = titles.slice(0, LIMITS.listRows - 1).map((title, i) => ({ id: ids[i], title: cut(title, LIMITS.rowChars) }));
@@ -197,10 +195,9 @@ function doneMessage(ctx: BotContext, name: string | null): Action[] {
 
 /**
  * Moves through the script from index `from`: sends the checklist steps on the way,
- * stops at the next step that needs an answer, or finishes. `quietEnd` skips the closing
- * message (used right after a booking, whose confirmation already closes the chat).
+ * stops at the next step that needs an answer, or finishes by handing the chat to a person.
  */
-function advance(from: number, ctx: BotContext, name: string | null, quietEnd = false): Action[] {
+function advance(from: number, ctx: BotContext, name: string | null): Action[] {
   const out: Action[] = [];
   const steps = ctx.script;
   // Qualified once no questions (or document requests) are left
@@ -216,12 +213,12 @@ function advance(from: number, ctx: BotContext, name: string | null, quietEnd = 
     }
     out.push(prompt(s, ctx, name), {
       type: "update_lead",
-      data: s.type === "DOCUMENTS" ? { botStep: s.key, docsReceived: 0 } : { botStep: s.key },
+      data: s.type === "DOCUMENTS" ? { botStep: s.key, docsReceived: 0, botTries: 0 } : { botStep: s.key, botTries: 0 },
     });
     return out;
   }
-  if (!quietEnd) out.push(...doneMessage(ctx, name));
-  out.push({ type: "update_lead", data: { botStep: "DONE" } });
+  // All questions answered: tell the client they were talking to the AI assistant and a person takes over
+  out.push(...handoff(ctx.t("handover_end", { name: name ?? "" }), "Bot finished its questions"));
   return out;
 }
 
@@ -273,8 +270,8 @@ function readAnswer(step: ScriptStep, input: BotInput): string | null {
   }
   if (input.kind !== "text") return null;
   const text = input.text.trim();
-  if (step.saveTo === "name") return NAME_RE.test(text) ? titleCase(text) : null;
-  if (step.saveTo === "city") return CITY_RE.test(text) ? titleCase(text) : null;
+  if (step.saveTo === "name") return checkName(text);
+  if (step.saveTo === "city") return checkCity(text);
   return text.length > 0 && text.length <= 300 ? text : null;
 }
 
@@ -330,8 +327,8 @@ export function decide(lead: LeadState, input: BotInput, ctx: BotContext): Actio
     actions.push({ type: "update_lead", data: { awayNoticeSent: true } });
   }
 
-  // 4. "Talk to a person" works from every step.
-  if (replyId === "human" || (input.kind === "text" && wantsHuman(text))) {
+  // 4. The "Talk to a person" button/row works from every step (typing "agent" doesn't: options only).
+  if (replyId === "human") {
     return [...actions, ...handoff(t("handoff"), "Lead asked to talk to a person")];
   }
 
@@ -400,7 +397,16 @@ export function decide(lead: LeadState, input: BotInput, ctx: BotContext): Actio
     const value = readAnswer(step, input);
     if (value === null) {
       if (step.answerType === "FREE_TEXT" && input.kind === "text") {
-        return [...actions, { type: "send_text", text: invalidText(step, t) }];
+        const tries = (lead.tries ?? 0) + 1;
+        const typed = input.text.trim().slice(0, 60);
+        // Don't trap the client: after a few tries save what they typed, flag it, and move on
+        if ((step.saveTo === "name" || step.saveTo === "city") && tries >= MAX_TRIES && typed) {
+          const data: LeadUpdate = { answers: { [step.label]: `${typed} ⚠ please check` }, botTries: 0 };
+          if (step.saveTo === "name") data.name = typed;
+          if (step.saveTo === "city") data.city = typed;
+          return [...actions, { type: "update_lead", data }, ...advance(index + 1, ctx, step.saveTo === "name" ? typed : lead.name)];
+        }
+        return [...actions, { type: "update_lead", data: { botTries: tries } }, { type: "send_text", text: invalidText(step, t) }];
       }
       return fallback(step.key);
     }
@@ -420,10 +426,6 @@ export function decide(lead: LeadState, input: BotInput, ctx: BotContext): Actio
     if (replyId === "question" || (input.kind === "text" && /\bquestion\b/.test(norm(text)))) {
       return [...actions, ...handoff(t("ask_question"), "Lead has a question")];
     }
-    // Any longer free text at this point is most likely a question for the team.
-    if (input.kind === "text" && text.trim().length > 15) {
-      return [...actions, ...handoff(t("ask_question"), "Lead sent a question")];
-    }
     return fallback(step.key);
   }
 
@@ -440,7 +442,7 @@ export function decide(lead: LeadState, input: BotInput, ctx: BotContext): Actio
       { type: "create_task", taskType: "CONSULTATION_CALLBACK", preferredSlot: chosen },
       { type: "notify_agents", reason: `Consultation booked (${chosen})` },
       { type: "send_text", text: t("booked", { name: lead.name ?? "", slot: chosen.toLowerCase() }) },
-      ...advance(index + 1, ctx, lead.name, true),
+      ...advance(index + 1, ctx, lead.name),
     ];
   }
 

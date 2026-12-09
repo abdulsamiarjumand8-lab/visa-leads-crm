@@ -200,7 +200,7 @@ describe("brand bot settings", () => {
     await deliver(textMessage(FROM, "zainab butt"));
     const l = await lead();
     expect(l.answers).toEqual({ Education: "Masters", Name: "Zainab Butt" });
-    expect(l).toMatchObject({ name: "Zainab Butt", status: "QUALIFIED", botStep: "DONE" });
+    expect(l).toMatchObject({ name: "Zainab Butt", status: "QUALIFIED", botStep: "HUMAN", botPaused: true });
     expect((await outbound()).some((m) => m.body.includes("Never asked"))).toBe(false);
   });
 

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { LeadStatus } from "@prisma/client";
 import { db } from "@/lib/db";
-import { getMyQueue, markDone, pullNextBatch, QueueError, releaseUnfinished } from "@/lib/leads/queue";
+import { autoAdvance, getMyQueue, markDone, pullNextBatch, QueueError, releaseUnfinished, setQueueAuto, topUpQueue } from "@/lib/leads/queue";
 import { setSetting } from "@/lib/settings";
 import { createTestBrand, resetDb } from "../helpers/db";
 
@@ -165,5 +165,60 @@ describe("midnight release", () => {
     expect(await releaseUnfinished(new Date(), a.id)).toEqual({ released: 1 });
     expect(await getMyQueue(a.id)).toHaveLength(0);
     expect(await getMyQueue(b.id)).toHaveLength(1);
+  });
+});
+
+describe("Auto mode", () => {
+  it("turning Auto on fills the queue to the batch size", async () => {
+    const a = await agent("Agent A", [brandId]);
+    for (let i = 0; i < 5; i++) await lead();
+    expect(await setQueueAuto(a.id, true)).toEqual({ taken: 3 });
+    expect(await getMyQueue(a.id)).toHaveLength(3);
+  });
+
+  it("setting a status finishes the lead and brings exactly one new lead in", async () => {
+    const a = await agent("Agent A", [brandId]);
+    for (let i = 0; i < 5; i++) await lead();
+    await setQueueAuto(a.id, true);
+    const [first] = await getMyQueue(a.id);
+    await db.lead.update({ where: { id: first.leadId }, data: { status: "NOT_INTERESTED" } });
+
+    expect(await autoAdvance(a.id, first.leadId)).toEqual({ finished: true, taken: 1 });
+    const q = await getMyQueue(a.id);
+    expect(q).toHaveLength(3);
+    expect(q.map((i) => i.leadId)).not.toContain(first.leadId);
+    expect(await db.queueItem.count({ where: { userId: a.id, doneAt: { not: null } } })).toBe(1);
+  });
+
+  it("a lead still on New stays in the queue", async () => {
+    const a = await agent("Agent A", [brandId]);
+    await lead();
+    await setQueueAuto(a.id, true);
+    const [first] = await getMyQueue(a.id);
+    expect(await autoAdvance(a.id, first.leadId)).toEqual({ finished: false, taken: 0 });
+    expect(await getMyQueue(a.id)).toHaveLength(1);
+  });
+
+  it("does nothing in Manual mode", async () => {
+    const a = await agent("Agent A", [brandId]);
+    for (let i = 0; i < 4; i++) await lead();
+    await pullNextBatch(a.id);
+    const [first] = await getMyQueue(a.id);
+    await db.lead.update({ where: { id: first.leadId }, data: { status: "CLIENT" } });
+    expect(await autoAdvance(a.id, first.leadId)).toEqual({ finished: false, taken: 0 });
+    expect(await topUpQueue(a.id)).toEqual({ taken: 0 });
+    expect(await getMyQueue(a.id)).toHaveLength(3);
+  });
+
+  it("new leads arriving later fill free places", async () => {
+    const a = await agent("Agent A", [brandId]);
+    await lead();
+    await setQueueAuto(a.id, true);
+    expect(await getMyQueue(a.id)).toHaveLength(1);
+    await lead();
+    await lead();
+    await lead();
+    expect(await topUpQueue(a.id)).toEqual({ taken: 2 });
+    expect(await getMyQueue(a.id)).toHaveLength(3);
   });
 });

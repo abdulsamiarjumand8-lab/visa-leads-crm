@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatListItem } from "@/lib/leads/chat-list";
 import { FilterIcon, SearchIcon, Ticks } from "@/components/icons";
 import { avatarColor } from "@/lib/avatar";
+import { countryOfNumber } from "@/lib/phone-country";
 import { usePendingHref } from "@/components/nav-progress";
 import { CHANNEL_LABEL, STATUS_COLOR, STATUS_LABEL } from "@/lib/labels";
 import { QueuePanel } from "./queue-panel";
@@ -261,7 +262,17 @@ export function ChatList({
                 </div>
                 <div className="min-w-0 flex-1 border-b border-line py-2.5">
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className={`truncate text-base text-ink ${waiting ? "font-semibold" : "font-medium"}`} data-testid="chat-row-name">{c.name}</span>
+                    <span className="flex min-w-0 items-baseline gap-1.5">
+                      <span className={`truncate text-base text-ink ${waiting ? "font-semibold" : "font-medium"}`} data-testid="chat-row-name">{c.name}</span>
+                      {(() => {
+                        const country = countryOfNumber(c.waNumber);
+                        return country && (
+                          <span className="shrink-0 text-sm" title={`Number from ${country.name}`} aria-label={country.name} data-testid="chat-row-country">
+                            {country.flag}
+                          </span>
+                        );
+                      })()}
+                    </span>
                     <span className={`shrink-0 text-xs ${waiting ? "font-semibold text-wa" : "text-ink-2"}`}>
                       {c.windowClosesAt && (
                         <span className="mr-1.5 font-semibold text-amber-700" title="WhatsApp's 24-hour window closes soon" data-testid="chat-row-countdown">
