@@ -15,6 +15,7 @@ import {
   sendMedia,
   sendReply,
   sendTemplate,
+  translateReply,
   updateProfile,
   type ActionState,
 } from "../../lead-actions";
@@ -219,11 +220,41 @@ export function ReplyBox({ leadId }: { leadId: string }) {
   const [sendingMedia, startMedia] = useTransition();
   const photoInput = useRef<HTMLInputElement>(null);
   const docInput = useRef<HTMLInputElement>(null);
+  // 🌐 Translate: the agent's own words before translating, so Undo can put them back
+  const [original, setOriginal] = useState<string | null>(null);
+  const [translateError, setTranslateError] = useState("");
+  const [translating, startTranslate] = useTransition();
+
+  /** Puts text in the box the same way typing would (resizes it, shows send/mic correctly). */
+  const setBoxText = (value: string) => {
+    const ta = textRef.current;
+    if (!ta) return;
+    ta.value = value;
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    ta.focus();
+  };
+
+  const translate = () => {
+    const draft = textRef.current?.value ?? "";
+    if (!draft.trim() || translating) return;
+    setTranslateError("");
+    startTranslate(async () => {
+      const r = await translateReply(leadId, draft);
+      if (r.error || !r.text) {
+        setTranslateError(r.error ?? "Translation failed. Please try again.");
+        return;
+      }
+      setBoxText(r.text);
+      setOriginal(draft);
+    });
+  };
 
   useEffect(() => {
     if (state.ok) {
       ref.current?.reset();
       setHasText(false);
+      setOriginal(null);
+      setTranslateError("");
       if (textRef.current) textRef.current.style.height = "auto";
     }
   }, [state]);
@@ -248,7 +279,7 @@ export function ReplyBox({ leadId }: { leadId: string }) {
       }
     });
 
-  const error = mediaError || state.error;
+  const error = mediaError || translateError || state.error;
 
   return (
     <div className="relative">
@@ -329,10 +360,24 @@ export function ReplyBox({ leadId }: { leadId: string }) {
             onInput={(e) => {
               const t = e.currentTarget;
               setHasText(t.value.trim().length > 0);
+              if (translateError) setTranslateError("");
               t.style.height = "auto";
               t.style.height = `${t.scrollHeight}px`;
             }}
           />
+          {hasText ? (
+            <button
+              type="button"
+              className="icon-btn text-ink-2 hover:text-wa disabled:opacity-50"
+              onClick={translate}
+              disabled={translating || pending}
+              aria-label="Translate to English"
+              title="Translate to English (Roman Urdu / Hindi → English). Nothing is sent."
+              data-testid="translate-reply"
+            >
+              <span className={`text-xl leading-none ${translating ? "animate-pulse" : ""}`} aria-hidden>🌐</span>
+            </button>
+          ) : null}
           {hasText ? (
             <button className="icon-btn text-ink-2 hover:text-wa" type="submit" disabled={pending} aria-label="Send reply" title="Send">
               <SendIcon className="h-6 w-6" />
@@ -340,8 +385,29 @@ export function ReplyBox({ leadId }: { leadId: string }) {
           ) : null}
         </VoiceRecorder>
       </form>
-      <p className="mt-1 px-1 text-tiny text-ink-2">
-        {sendingMedia ? "Sending…" : "Your reply pauses the bot for this chat. Never promise a visa."}
+      <p className="mt-1 flex items-center gap-2 px-1 text-tiny text-ink-2">
+        <span>
+          {sendingMedia
+            ? "Sending…"
+            : translating
+              ? "Translating…"
+              : original !== null
+                ? "Translated. Check it, then send."
+                : "Your reply pauses the bot for this chat. Never promise a visa."}
+        </span>
+        {original !== null && !translating && (
+          <button
+            type="button"
+            className="font-medium text-wa hover:underline"
+            onClick={() => {
+              setBoxText(original);
+              setOriginal(null);
+            }}
+            data-testid="translate-undo"
+          >
+            Undo
+          </button>
+        )}
       </p>
     </div>
   );

@@ -15,6 +15,7 @@ import { formatSize, SEND_LIMIT, sendKindFor } from "@/lib/media/types";
 import { toVoiceNote } from "@/lib/media/voice";
 import { uploadWhatsAppMedia } from "@/lib/meta/whatsapp-media";
 import { transferLead } from "@/lib/leads/transfer";
+import { translateToEnglish, TranslateError } from "@/lib/translate";
 
 export type ActionState = { error?: string; ok?: string };
 
@@ -224,6 +225,18 @@ export async function sendReply(leadId: string, _prev: ActionState, form: FormDa
   });
   done(lead.id);
   return { ok: "Sent." };
+}
+
+/** English version of the agent's draft (the 🌐 button in the reply box). Sends nothing. */
+export async function translateReply(leadId: string, text: string): Promise<{ text?: string; error?: string }> {
+  await loadLead(leadId);
+  try {
+    return { text: await translateToEnglish(String(text ?? "")) };
+  } catch (e) {
+    if (e instanceof TranslateError) return { error: e.message };
+    console.error("[translate]", e);
+    return { error: "Translation failed. Please try again." };
+  }
 }
 
 /**
