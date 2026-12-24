@@ -20,6 +20,13 @@ async function showAllChats(page: Page) {
   await expect(page.getByTestId("chat-row").first()).toBeVisible();
 }
 
+/** Team page: adds a number to the shared transfer list. */
+async function addNumber(page: Page, typed: string, shown: string) {
+  await page.getByLabel("New transfer number").fill(typed);
+  await page.getByLabel("New transfer number").press("Enter");
+  await expect(page.getByTestId("number-list")).toContainText(shown);
+}
+
 async function openChat(page: Page, name: string) {
   await showAllChats(page);
   await page.getByLabel("Search chats").fill(name);
@@ -328,9 +335,13 @@ test("admin sets transfer numbers; the agent transfers a chat; it shows on Trans
   await page.getByLabel("Auto-transfer number").fill("0321 1234567");
   await page.getByRole("button", { name: "Save transfer settings" }).click();
   await expect(page.getByText("Transfer settings saved.")).toBeVisible();
-  await page.getByLabel("New transfer number for Agent One").fill("0300 7654321");
-  await page.getByLabel("New transfer number for Agent One").press("Enter");
-  await expect(page.getByText("+92 300 7654321")).toBeVisible();
+  await addNumber(page, "0300 7654321", "+92 300 7654321");
+  await page.getByRole("button", { name: "Transfer numbers for Agent One" }).click();
+  await page.getByRole("checkbox", { name: /\+92 300 7654321/ }).click();
+  const card = page.locator("section", { has: page.getByRole("button", { name: "Transfer numbers for Agent One" }) });
+  await card.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(card.getByRole("status")).toHaveText("Saved.");
+  await expect(page.getByTestId("number-list").getByRole("listitem").filter({ hasText: "+92 300 7654321" })).toContainText("Agent One");
 
   // Agent: transfer the chat to that number
   const ctx = await browser.newContext();
@@ -363,4 +374,50 @@ test("admin sets transfer numbers; the agent transfers a chat; it shows on Trans
   // Admin sees it too, and can filter to manual transfers
   await page.goto("/transfers?type=manual");
   await expect(page.getByTestId("transfer-row").first()).toContainText("+92 300 7654321");
+});
+
+test("admin creates an agent with a simple password and several transfer numbers", async ({ page, browser }) => {
+  await login(page, ADMIN);
+  await page.goto("/settings/users");
+  await addNumber(page, "0300 1110001", "+92 300 1110001");
+  await addNumber(page, "0300 1110002", "+92 300 1110002");
+
+  const form = page.locator("section", { has: page.getByRole("heading", { name: "Add a team member" }) });
+  const fill = async (role: string) => {
+    await form.getByLabel("Full name").fill("Simple Sam");
+    await form.getByLabel("Email").fill("sam@example.com");
+    await form.getByLabel("Password").fill("12");
+    await form.getByLabel("Role").selectOption(role);
+  };
+  // Admins still need a longer password
+  await fill("ADMIN");
+  await form.getByRole("button", { name: "Create user" }).click();
+  await expect(form.getByRole("alert")).toContainText("at least 10 characters");
+
+  await fill("AGENT");
+  await form.getByRole("button", { name: "Transfer numbers for the new user" }).click();
+  await form.getByRole("checkbox", { name: /1110001/ }).click();
+  await form.getByRole("checkbox", { name: /1110002/ }).click();
+  await form.getByRole("button", { name: "Create user" }).click();
+  await expect(form.getByRole("status")).toContainText("created");
+  // The form is empty again; Sam's own dropdown has both numbers
+  await expect(form.getByRole("button", { name: "Transfer numbers for the new user" })).toContainText("Choose numbers");
+  const sam = page.getByRole("button", { name: "Transfer numbers for Simple Sam" });
+  await expect(sam).toContainText("+92 300 1110001, +92 300 1110002");
+
+  // A simple agent password can't be carried over into an admin account
+  const card = page.locator("section", { has: sam });
+  await card.getByLabel("Role").selectOption("ADMIN");
+  await card.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(card.getByRole("alert")).toContainText("set a new password");
+
+  // Removing a number takes it away from Sam
+  await page.getByRole("button", { name: "Remove +92 300 1110002" }).click();
+  await expect(sam).not.toContainText("1110002");
+  await expect(sam).toContainText("1110001");
+
+  const ctx = await browser.newContext();
+  const p2 = await ctx.newPage();
+  await login(p2, { email: "sam@example.com", password: "12" });
+  await ctx.close();
 });

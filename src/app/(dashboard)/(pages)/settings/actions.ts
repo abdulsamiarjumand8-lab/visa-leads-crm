@@ -100,16 +100,29 @@ export async function updateBrand(brandId: string, _prev: FormState, form: FormD
 const UserSchema = z.object({
   name: z.string().trim().min(2).max(60),
   email: z.string().trim().toLowerCase().email(),
-  password: z.string().min(10, "Password must be at least 10 characters.").max(100),
+  password: z.string().min(1, "Enter a password.").max(100),
   role: z.enum(["ADMIN", "AGENT"]),
 });
+
+// Agents can have any password. Admins see every chat and setting, so theirs must be longer.
+const ADMIN_PASSWORD_MIN = 10;
+
+/** The ticked transfer numbers that still exist. */
+async function pickedNumberIds(form: FormData): Promise<string[]> {
+  const ids = form.getAll("numberIds").map(String);
+  return (await db.transferNumber.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((n) => n.id);
+}
 
 export async function createUser(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
   const p = UserSchema.safeParse(Object.fromEntries(form));
   if (!p.success) return { error: p.error.issues[0]?.message ?? "Check the fields." };
+  if (p.data.role === "ADMIN" && p.data.password.length < ADMIN_PASSWORD_MIN) {
+    return { error: `An admin's password must be at least ${ADMIN_PASSWORD_MIN} characters.` };
+  }
   if (await db.user.findUnique({ where: { email: p.data.email } })) return { error: "A user with this email already exists." };
   const brandIds = form.getAll("brandIds").map(String);
+  const numberIds = await pickedNumberIds(form);
   const user = await db.user.create({
     data: {
       name: p.data.name,
@@ -117,9 +130,10 @@ export async function createUser(_prev: FormState, form: FormData): Promise<Form
       role: p.data.role,
       passwordHash: await bcrypt.hash(p.data.password, 10),
       brands: { create: brandIds.map((brandId) => ({ brandId })) },
+      transferNumbers: { create: numberIds.map((numberId) => ({ numberId })) },
     },
   });
-  await audit(admin.id, "user.created", "User", user.id, { role: user.role });
+  await audit(admin.id, "user.created", "User", user.id, { role: user.role, transferNumbers: numberIds.length });
   revalidatePath("/settings/users");
   return { ok: `User ${user.email} created.` };
 }
@@ -131,9 +145,16 @@ export async function updateUser(userId: string, _prev: FormState, form: FormDat
   if (userId === admin.id && (!active || role !== "ADMIN")) return { error: "You can't remove your own admin access." };
   const brandIds = form.getAll("brandIds").map(String);
   const password = String(form.get("password") ?? "");
-  if (password && password.length < 10) return { error: "New password must be at least 10 characters." };
+  const before = await db.user.findUnique({ where: { id: userId }, select: { role: true } });
+  if (!before) return { error: "User not found." };
+  if (role === "ADMIN" && password.length < ADMIN_PASSWORD_MIN) {
+    if (password) return { error: `An admin's password must be at least ${ADMIN_PASSWORD_MIN} characters.` };
+    // Their agent password may be a very simple one
+    if (before.role !== "ADMIN") return { error: `To make this person an admin, also set a new password of at least ${ADMIN_PASSWORD_MIN} characters.` };
+  }
   const alertEmail = String(form.get("alertEmail") ?? "").trim().toLowerCase();
   if (alertEmail && !z.string().email().safeParse(alertEmail).success) return { error: "Warning email doesn't look like an email address." };
+  const numberIds = await pickedNumberIds(form);
 
   await db.$transaction([
     db.user.update({
@@ -142,8 +163,10 @@ export async function updateUser(userId: string, _prev: FormState, form: FormDat
     }),
     db.userBrand.deleteMany({ where: { userId } }),
     db.userBrand.createMany({ data: brandIds.map((brandId) => ({ userId, brandId })) }),
+    db.userTransferNumber.deleteMany({ where: { userId } }),
+    db.userTransferNumber.createMany({ data: numberIds.map((numberId) => ({ userId, numberId })) }),
   ]);
-  await audit(admin.id, "user.updated", "User", userId, { role, active, passwordReset: !!password });
+  await audit(admin.id, "user.updated", "User", userId, { role, active, passwordReset: !!password, transferNumbers: numberIds.length });
   revalidatePath("/settings/users");
   return { ok: "Saved." };
 }
@@ -155,27 +178,24 @@ const TransferNumberSchema = z
   .transform((v) => v.replace(/\D/g, "").replace(/^0(?=3\d{9}$)/, "92")) // 03xx… (Pakistan) → 923xx…
   .refine((v) => v.length >= 10 && v.length <= 15, "Enter the number with country code, e.g. 923001234567 or 0300 1234567.");
 
-/** A team member's own WhatsApp number that chats can be moved to (not connected to the CRM). */
-export async function addTransferNumber(userId: string, _prev: FormState, form: FormData): Promise<FormState> {
+/** Adds a team WhatsApp number (not connected to the CRM) to the shared list; people get it from the dropdown. */
+export async function addTransferNumber(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
   const parsed = TransferNumberSchema.safeParse(String(form.get("number") ?? ""));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const label = String(form.get("label") ?? "").trim().slice(0, 40) || null;
-  const exists = await db.transferNumber.findUnique({ where: { userId_number: { userId, number: parsed.data } } });
-  if (exists) {
-    await db.transferNumber.update({ where: { id: exists.id }, data: { active: true, label: label ?? exists.label } });
-  } else {
-    await db.transferNumber.create({ data: { userId, number: parsed.data, label } });
-  }
-  await audit(admin.id, "user.transfer_number_added", "User", userId, { number: parsed.data });
+  if (await db.transferNumber.findUnique({ where: { number: parsed.data } })) return { error: "This number is already in the list." };
+  const n = await db.transferNumber.create({ data: { number: parsed.data, label } });
+  await audit(admin.id, "transfer_number.added", "TransferNumber", n.id, { number: n.number });
   revalidatePath("/settings/users");
   return { ok: "Number added." };
 }
 
+/** Takes the number off the list and away from everyone who had it. Past transfers keep their record. */
 export async function removeTransferNumber(id: string) {
   const admin = await requireAdmin();
   const n = await db.transferNumber.delete({ where: { id } });
-  await audit(admin.id, "user.transfer_number_removed", "User", n.userId, { number: n.number });
+  await audit(admin.id, "transfer_number.removed", "TransferNumber", n.id, { number: n.number });
   revalidatePath("/settings/users");
 }
 

@@ -7,7 +7,7 @@ export async function resetDb() {
   if (!process.env.DATABASE_URL?.includes("test")) throw new Error("Refusing to reset a non-test database");
   const tables = [
     "Message", "MediaFile", "Note", "Task", "FollowUp", "Touchpoint", "Lead", "UserBrand", "User",
-    "BotText", "MessageTemplate", "Brand", "AuditLog", "WebhookEvent", "QueueItem", "AppSetting",
+    "BotText", "MessageTemplate", "Brand", "AuditLog", "WebhookEvent", "QueueItem", "AppSetting", "TransferNumber",
   ];
   await db.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => `"${t}"`).join(", ")} CASCADE`);
 }

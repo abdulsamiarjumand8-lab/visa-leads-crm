@@ -155,7 +155,7 @@ model User {
   queueAuto    Boolean  @default(false)
   createdAt    DateTime @default(now())
 
-  transferNumbers TransferNumber[]
+  transferNumbers UserTransferNumber[]
   transfersMade   ChatTransfer[]   @relation("TransferredBy")
   transfersOwned  ChatTransfer[]   @relation("TransferOwner")
   brands          UserBrand[]
@@ -442,17 +442,25 @@ model MediaFile {
   @@index([leadId])
 }
 
-/// A team member's own WhatsApp number (NOT connected to the CRM) that chats can be moved to.
+/// A team WhatsApp number (NOT connected to the CRM) that chats can be moved to.
+/// One shared list, managed on the Team page; each number can be given to several people.
 model TransferNumber {
   id        String   @id @default(cuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  number    String // digits with country code, e.g. 923001234567
+  number    String   @unique // digits with country code, e.g. 923001234567
   label     String?
-  active    Boolean  @default(true)
   createdAt DateTime @default(now())
 
-  @@unique([userId, number])
+  users UserTransferNumber[]
+}
+
+/// Which team member may transfer chats to which number.
+model UserTransferNumber {
+  userId   String
+  numberId String
+  user     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  number   TransferNumber @relation(fields: [numberId], references: [id], onDelete: Cascade)
+
+  @@id([userId, numberId])
 }
 
 /// Log of every chat transfer (manual by a team member, or automatic by the bot).

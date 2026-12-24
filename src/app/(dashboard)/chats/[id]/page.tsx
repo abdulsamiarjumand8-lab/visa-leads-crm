@@ -77,11 +77,11 @@ export default async function ChatPage({ params }: { params: Promise<{ id: strin
       select: { id: true, user: { select: { queueAuto: true } } },
     }),
     loadScript(lead.brandId),
-    // Agents transfer to their own numbers; admins can pick anyone's
-    db.transferNumber.findMany({
-      where: { active: true, user: { active: true }, ...(user.role === "ADMIN" ? {} : { userId: user.id }) },
-      include: { user: { select: { id: true, name: true } } },
-      orderBy: [{ user: { name: "asc" } }, { createdAt: "asc" }],
+    // Agents transfer to the numbers given to them; admins can pick anyone's
+    db.userTransferNumber.findMany({
+      where: { user: { active: true }, ...(user.role === "ADMIN" ? {} : { userId: user.id }) },
+      include: { user: { select: { name: true } }, number: true },
+      orderBy: [{ user: { name: "asc" } }, { number: { createdAt: "asc" } }],
     }),
     db.chatTransfer.findMany({
       where: { leadId: lead.id },
@@ -90,10 +90,10 @@ export default async function ChatPage({ params }: { params: Promise<{ id: strin
     }),
   ]);
   const transferOptions: TransferOption[] = transferNumbers.map((n) => ({
-    id: n.id,
-    number: n.number,
-    display: formatNumber(n.number),
-    label: n.label,
+    id: `${n.numberId}:${n.userId}`,
+    number: n.number.number,
+    display: formatNumber(n.number.number),
+    label: n.number.label,
     owner: n.user.name,
     mine: n.userId === user.id,
   }));

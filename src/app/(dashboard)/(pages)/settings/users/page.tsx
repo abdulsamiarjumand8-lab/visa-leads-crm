@@ -8,14 +8,16 @@ import {
   addTransferNumber, createUser, releaseAgentQueue, removeTransferNumber, updateQueueSettings, updateTransferSettings, updateUser,
 } from "../actions";
 
+import { NumberPicker } from "./number-picker";
+
 export const metadata = { title: "Team · Visa Leads CRM" };
 
 export default async function UsersPage() {
   const me = await requireAdmin();
-  const [users, brands, batchSize, assignment, progress, waiting, autoNumber, transferTemplateId, templates] = await Promise.all([
+  const [users, brands, batchSize, assignment, progress, waiting, autoNumber, transferTemplateId, templates, numbers] = await Promise.all([
     db.user.findMany({
       orderBy: [{ active: "desc" }, { name: "asc" }],
-      include: { brands: true, transferNumbers: { orderBy: { createdAt: "asc" } } },
+      include: { brands: true, transferNumbers: { select: { numberId: true } } },
     }),
     db.brand.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
     getQueueBatchSize(),
@@ -25,7 +27,12 @@ export default async function UsersPage() {
     getAutoTransferNumber(),
     getTransferTemplateId(),
     db.messageTemplate.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true, paramCount: true } }),
+    db.transferNumber.findMany({
+      orderBy: { createdAt: "asc" },
+      include: { users: { select: { user: { select: { name: true } } }, orderBy: { user: { name: "asc" } } } },
+    }),
   ]);
+  const numberOptions = numbers.map((n) => ({ id: n.id, display: formatNumber(n.number), label: n.label }));
 
   const BrandBoxes = ({ selected }: { selected: string[] }) => (
     <div className="flex flex-wrap gap-3 text-sm">
@@ -41,6 +48,31 @@ export default async function UsersPage() {
     <div className="space-y-4">
       <h1 className="text-2xl font-semibold">Team</h1>
       <p className="text-sm text-slate-500">Admins see every brand. Agents see the brands ticked below, plus any lead assigned to them.</p>
+
+      <section className="card max-w-2xl" aria-label="Transfer numbers">
+        <h2 className="mb-1 font-semibold">Transfer numbers</h2>
+        <p className="mb-3 text-sm text-slate-500">
+          Team WhatsApp numbers that chats can be moved to (not connected to the CRM). Add them here, then choose who can use each one
+          from the dropdown under that person.
+        </p>
+        {numbers.length === 0 && <p className="mb-3 text-sm text-slate-500">No numbers yet.</p>}
+        <ul className="mb-3 space-y-1" data-testid="number-list">
+          {numbers.map((n) => (
+            <li key={n.id} className="flex items-center gap-2 rounded-lg bg-panel-2 py-1.5 pl-3 pr-1.5 text-sm">
+              <span>{formatNumber(n.number)}</span>
+              {n.label && <span className="text-xs text-slate-500">{n.label}</span>}
+              <span className="ml-auto text-right text-xs text-slate-500">{n.users.map((x) => x.user.name).join(", ") || "Nobody yet"}</span>
+              <form action={removeTransferNumber.bind(null, n.id)}>
+                <button className="flex h-6 w-6 items-center justify-center rounded-full text-slate-500 hover:bg-panel-3 hover:text-red-600" type="submit" aria-label={`Remove ${formatNumber(n.number)}`} title="Remove from the list and from everyone who has it">×</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+        <ActionForm action={addTransferNumber} submitLabel="Add number" resetOnSuccess className="flex flex-wrap items-center gap-2">
+          <input name="number" className="input w-52" placeholder="0300 1234567" aria-label="New transfer number" />
+          <input name="label" className="input w-40" placeholder="Name, e.g. Sales" aria-label="Number name" />
+        </ActionForm>
+      </section>
 
       <section className="card max-w-2xl" aria-label="Queue settings">
         <h2 className="mb-2 font-semibold">Lead queue</h2>
@@ -70,7 +102,7 @@ export default async function UsersPage() {
         <h2 className="mb-1 font-semibold">Chat transfer</h2>
         <p className="mb-3 text-sm text-slate-500">
           Chats can be moved from the brand&apos;s CRM number to a team WhatsApp number that isn&apos;t connected to the CRM.
-          Each member&apos;s own numbers are set below. The bot&apos;s automatic transfers (after the Documents step) go to this number:
+          The bot&apos;s automatic transfers (after the Documents step) go to this number:
         </p>
         <ActionForm action={updateTransferSettings} submitLabel="Save transfer settings">
           <label className="flex flex-wrap items-center gap-3 text-sm">
@@ -141,26 +173,8 @@ export default async function UsersPage() {
               />
             </div>
             <BrandBoxes selected={u.brands.map((b) => b.brandId)} />
+            <NumberPicker options={numberOptions} selected={u.transferNumbers.map((n) => n.numberId)} who={u.name} />
           </ActionForm>
-          <div className="mt-3 border-t border-line pt-3" data-testid="transfer-numbers">
-            <div className="label">Transfer numbers</div>
-            {u.transferNumbers.length === 0 && <p className="mb-2 text-sm text-slate-500">None yet. {u.name} can&apos;t transfer chats until a number is added.</p>}
-            <ul className="mb-2 flex flex-wrap gap-2">
-              {u.transferNumbers.map((n) => (
-                <li key={n.id} className="flex items-center gap-2 rounded-full bg-panel-2 py-1 pl-3 pr-1 text-sm">
-                  <span>{formatNumber(n.number)}</span>
-                  {n.label && <span className="text-xs text-slate-500">{n.label}</span>}
-                  <form action={removeTransferNumber.bind(null, n.id)}>
-                    <button className="flex h-6 w-6 items-center justify-center rounded-full text-slate-500 hover:bg-panel-3 hover:text-red-600" type="submit" aria-label={`Remove ${formatNumber(n.number)}`} title="Remove">×</button>
-                  </form>
-                </li>
-              ))}
-            </ul>
-            <ActionForm action={addTransferNumber.bind(null, u.id)} submitLabel="Add number" resetOnSuccess className="flex flex-wrap items-center gap-2">
-              <input name="number" className="input w-52" placeholder="0300 1234567" aria-label={`New transfer number for ${u.name}`} />
-              <input name="label" className="input w-40" placeholder="Label (optional)" aria-label="Number label" />
-            </ActionForm>
-          </div>
         </section>
         );
       })}
@@ -171,13 +185,14 @@ export default async function UsersPage() {
           <div className="grid gap-2 md:grid-cols-2">
             <input name="name" className="input" placeholder="Full name" aria-label="Full name" />
             <input name="email" type="email" className="input" placeholder="Email" aria-label="Email" />
-            <input name="password" type="password" className="input" placeholder="Password (min 10 characters)" autoComplete="new-password" aria-label="Password" />
+            <input name="password" type="password" className="input" placeholder="Password (admins: min 10 characters)" autoComplete="new-password" aria-label="Password" />
             <select name="role" defaultValue="AGENT" className="input" aria-label="Role">
               <option value="AGENT">Agent</option>
               <option value="ADMIN">Admin</option>
             </select>
           </div>
           <BrandBoxes selected={[]} />
+          <NumberPicker options={numberOptions} selected={[]} who="the new user" clearOnReset />
         </ActionForm>
       </section>
     </div>

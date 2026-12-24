@@ -13,7 +13,7 @@ export default async function globalSetup() {
   const db = new PrismaClient({ datasources: { db: { url } } });
   // Empty the test database's tables (never touches the real database: URL checked above)
   await db.$executeRawUnsafe(
-    `TRUNCATE "Message","Note","Task","FollowUp","Touchpoint","Lead","UserBrand","User","BotText","MessageTemplate","Brand","AuditLog","WebhookEvent","QueueItem","AppSetting" CASCADE`,
+    `TRUNCATE "Message","Note","Task","FollowUp","Touchpoint","Lead","UserBrand","User","BotText","MessageTemplate","Brand","AuditLog","WebhookEvent","QueueItem","AppSetting","TransferNumber" CASCADE`,
   );
   execSync("npx tsx prisma/seed.ts", { env, stdio: "ignore" });
 

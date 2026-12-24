@@ -211,7 +211,7 @@ Full click-by-click steps are in [docs/meta-setup.md](docs/meta-setup.md). In sh
 - **24-hour warnings:** when a client hasn't replied for 22 hours, and again at 23 hours, the person handling the chat gets an email and the chat list shows a ⚠️ banner and a ⏳ countdown, so they can reply or transfer in time.
 - **Tasks:** consultation call requests and "talk to a person" requests. Click **Mark done** when handled.
 - **Brands (admin):** WhatsApp IDs, office hours, checklist PDF, and every bot message (English now, Roman Urdu later).
-- **Team (admin):** add agents and choose which brands each one sees. Per person: their **transfer numbers** and a **warnings email**. Also the **auto-transfer number** (where the bot moves qualified chats) and the template to use if the 24-hour window has already closed.
+- **Team (admin):** add agents and choose which brands each one sees. At the top, the list of **transfer numbers** (your team's WhatsApp numbers): add each one once, then tick who can use it in the **Transfer numbers** dropdown under that person (one person can have several, and several people can share one). Per person there is also a **warnings email**. Agents can have any password; admins need at least 10 characters. Also the **auto-transfer number** (where the bot moves qualified chats) and the template to use if the 24-hour window has already closed.
 - **Templates (admin):** add templates after Meta approves them.
 - **Privacy requests (admin):** on the lead page, **Delete this lead's data** permanently removes the lead, chat, notes, tasks and every file they sent or received.
 

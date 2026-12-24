@@ -305,17 +305,19 @@ export async function sendMedia(leadId: string, _prev: ActionState, form: FormDa
 
 /**
  * Moves the chat to one of the team's own WhatsApp numbers (not connected to the CRM).
- * Agents can only use their own numbers; admins can use anyone's.
+ * `target` is "<number id>:<user id>": the same number can belong to several people, and the lead goes to the chosen one.
+ * Agents can only use the numbers given to them; admins can use anyone's.
  */
-export async function transferChat(leadId: string, numberId: string): Promise<ActionState> {
+export async function transferChat(leadId: string, target: string): Promise<ActionState> {
   const { user, lead } = await loadLead(leadId);
-  const n = await db.transferNumber.findFirst({
-    where: { id: numberId, active: true, user: { active: true }, ...(user.role === "ADMIN" ? {} : { userId: user.id }) },
-    include: { user: { select: { name: true } } },
+  const [numberId = "", userId = ""] = String(target).split(":");
+  const n = await db.userTransferNumber.findFirst({
+    where: { numberId, userId, user: { active: true }, ...(user.role === "ADMIN" ? {} : { AND: { userId: user.id } }) },
+    include: { user: { select: { name: true } }, number: true },
   });
   if (!n) return { error: "Choose one of your transfer numbers." };
   const r = await transferLead(lead.id, {
-    toNumber: n.number,
+    toNumber: n.number.number,
     byUserId: user.id,
     ownerId: n.userId,
     auto: false,
