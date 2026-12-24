@@ -55,7 +55,7 @@ const sections = [
     id: "retention",
     title: "6. Retention of information",
     text: [
-      "Enquiry and communication records should be kept only for as long as necessary to respond to enquiries, manage consultations, meet applicable obligations and resolve disputes or security issues. Retention periods may depend on the nature of the enquiry, applicable requirements and the business's approved retention schedule.",
+      "Enquiry and communication records are kept as necessary to respond to enquiries, manage consultations, meet applicable obligations and resolve disputes or security issues. Retention periods may depend on the nature of the enquiry, applicable requirements and the business's approved retention schedule.",
       "A deletion request may require review of associated application records, webhook logs, operational logs, backups and records held by service providers. Some limited records may need to be kept where required by law or for legitimate security or dispute-resolution purposes.",
     ],
   },
@@ -71,7 +71,7 @@ const sections = [
     id: "changes",
     title: "9. Changes to this notice",
     text: [
-      "If the CRM's data handling or services change, the notice should be reviewed and updated so that it accurately describes the current service.",
+      "If the CRM's data handling or services change, this notice will be reviewed and updated so that it accurately describes the current service.",
     ],
   },
 ];
@@ -83,10 +83,7 @@ export default function PrivacyPolicyPage() {
         <header className="mb-9 border-b pb-8" style={{ borderColor: "#dce5e0" }}>
           <p className="text-sm font-semibold uppercase tracking-widest" style={{ color: "#14694e" }}>Consultant Enclave</p>
           <h1 className="mt-3 text-4xl font-bold tracking-tight">Privacy Policy</h1>
-          <p className="mt-3 text-sm" style={{ color: "#476057" }}>WhatsApp Business enquiry CRM · Prepared {updated}</p>
-          <p className="mt-5 rounded-lg border px-4 py-3 text-sm leading-relaxed" style={{ background: "#fff8e7", color: "#67480f", borderColor: "#ead7a8" }}>
-            Draft for Consultant Enclave business-owner review. Confirm the contact details, retention arrangements and data-processing practices before adopting this notice or submitting it to Meta.
-          </p>
+          <p className="mt-3 text-sm" style={{ color: "#476057" }}>WhatsApp Business enquiry CRM · Effective {updated}</p>
           <a className="mt-4 inline-block font-semibold underline" style={{ color: "#14694e" }} href="#data-deletion">Data deletion instructions</a>
         </header>
         {sections.filter((section) => section.id !== "changes").map((section) => (
@@ -101,8 +98,8 @@ export default function PrivacyPolicyPage() {
           <ol className="list-decimal space-y-2 pl-6 leading-relaxed">
             <li>Send a message with the subject or text <strong>Data deletion request</strong> using the WhatsApp number associated with your enquiry or the business contact email.</li>
             <li>Include enough information to identify the relevant enquiry, such as the WhatsApp number you used and approximate enquiry date. Do not send passwords or identity document numbers.</li>
-            <li>The business team should verify the request and review deletion of the relevant lead, chat, associated media, notes and tasks. An authorised CRM administrator can remove these linked records using the lead deletion function.</li>
-            <li>Ask the business to confirm the outcome and explain any limited records that must be retained, including relevant logs or backups.</li>
+            <li>The business team will verify the request and review deletion of the relevant lead, chat, associated media, notes and tasks. An authorised CRM administrator can remove these linked records using the lead deletion function.</li>
+            <li>The business will respond to your request and explain any limited records that must be retained, including relevant logs or backups.</li>
           </ol>
           <p className="mt-4 leading-relaxed">Email: <a className="font-semibold underline" href="mailto:info@consultantenclave.com" style={{ color: "#14694e" }}>info@consultantenclave.com</a><br />
           Business website: <a className="font-semibold underline" href="https://www.consultantenclave.com/" style={{ color: "#14694e" }}>consultantenclave.com</a><br />
