@@ -38,16 +38,9 @@ export function QueuePanel() {
   if (!data) return <p className="p-6 text-center text-sm text-slate-400">Loading your queue…</p>;
 
   const open = data.items.length;
-  const size = Math.max(1, data.batchTotal);
-  const doneInBatch = data.batchDone;
-  const canPull = open === 0;
 
   const pull = () =>
     start(async () => {
-      if (!canPull) {
-        setMsg({ error: `Finish your current ${open} lead${open === 1 ? "" : "s"} first.` });
-        return;
-      }
       const r = await getNextLeads();
       await load(); // show the new leads first, then the message
       setMsg(r);
@@ -77,7 +70,7 @@ export function QueuePanel() {
         <div className="flex items-center justify-between text-sm">
           <span className="font-semibold text-slate-800">My queue</span>
           <span className="text-slate-500" data-testid="queue-progress">
-            {data.auto || open === 0 ? `${open ? `${open} open · ` : ""}${data.doneToday} done today` : `${doneInBatch} of ${size} done`}
+            {open ? `${open} open · ` : ""}{data.doneToday} done today
           </span>
         </div>
         <div className="grid grid-cols-2 gap-1 rounded-full bg-slate-100 p-1 text-xs font-medium" role="radiogroup" aria-label="Queue mode">
@@ -90,18 +83,13 @@ export function QueuePanel() {
               disabled={pending}
               onClick={() => switchMode(auto)}
               className={`rounded-full px-3 py-1.5 transition-colors ${data.auto === auto ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
-              title={auto ? "A new lead comes in as soon as you set a status on one" : `Take ${data.batchSize} leads at a time and press Done on each`}
+              title={auto ? "A new lead comes in as soon as you set a status on one" : `Take ${data.batchSize} more leads whenever you click`}
               data-testid={auto ? "queue-mode-auto" : "queue-mode-manual"}
             >
               {auto ? "Auto" : `Manual (${data.batchSize} at a time)`}
             </button>
           ))}
         </div>
-        {!data.auto && open > 0 && (
-          <div className="h-2 rounded-full bg-slate-100" aria-hidden="true">
-            <div className="h-2 rounded-full bg-emerald-500 transition-all" style={{ width: `${(doneInBatch / size) * 100}%` }} />
-          </div>
-        )}
         {data.auto ? (
           <p className="text-xs text-slate-500">
             Set a status on a lead (anything but New) and the next waiting lead comes in automatically. {data.waiting} waiting.
@@ -112,13 +100,13 @@ export function QueuePanel() {
               type="button"
               onClick={pull}
               disabled={pending}
-              className={`w-full ${canPull ? "btn-primary" : "btn opacity-60"}`}
+              className="btn-primary w-full"
               data-testid="get-next"
             >
               {pending ? "Please wait…" : `Get next ${data.batchSize} leads`}
             </button>
             <p className="text-xs text-slate-500">
-              {data.waiting} lead{data.waiting === 1 ? "" : "s"} waiting · finish all {canPull ? "" : "current "}leads to unlock the next batch
+              {data.waiting} lead{data.waiting === 1 ? "" : "s"} waiting
             </p>
           </>
         )}

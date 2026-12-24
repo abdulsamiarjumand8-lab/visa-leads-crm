@@ -73,12 +73,17 @@ describe("get next leads", () => {
     expect((await getMyQueue(a.id))[0].leadId).toBe(good.id);
   });
 
-  it("refuses the next batch until the current one is finished", async () => {
+  it("gives another batch on every click, keeping the unfinished leads", async () => {
+    await setSetting("queueBatchSize", 2);
     const a = await agent("Agent A", [brandId]);
-    await lead();
-    await lead();
-    await pullNextBatch(a.id);
-    await expect(pullNextBatch(a.id)).rejects.toThrow(/Finish your current 2 leads first/);
+    const all = [await lead(), await lead(), await lead(), await lead(), await lead()];
+    expect(await pullNextBatch(a.id)).toEqual({ taken: 2 });
+    expect(await pullNextBatch(a.id)).toEqual({ taken: 2 });
+    expect(await pullNextBatch(a.id)).toEqual({ taken: 1 });
+    expect(await pullNextBatch(a.id)).toEqual({ taken: 0 });
+    const items = await getMyQueue(a.id);
+    expect(items.map((i) => i.leadId).sort()).toEqual(all.map((l) => l.id).sort());
+    expect(new Set(items.map((i) => i.batch))).toEqual(new Set([1, 2, 3]));
   });
 
   it("returns 0 when nothing is waiting", async () => {
@@ -122,7 +127,7 @@ describe("done", () => {
     await expect(markDone(b.id, l.id)).rejects.toThrow(/isn't in your queue/);
   });
 
-  it("unlocks the next batch once all are done", async () => {
+  it("finished leads leave the queue and don't come back in the next batch", async () => {
     const a = await agent("Agent A", [brandId]);
     const first = [await lead(), await lead(), await lead()];
     await lead();

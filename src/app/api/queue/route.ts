@@ -1,4 +1,4 @@
-// The signed-in agent's queue: current batch, progress and how many leads are waiting.
+// The signed-in agent's queue: open leads, progress and how many leads are waiting.
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -11,8 +11,6 @@ export interface QueueResponse {
   /** true = Auto mode (a new lead comes in as each one is finished) */
   auto: boolean;
   batchSize: number;
-  batchTotal: number;
-  batchDone: number;
   waiting: number;
   doneToday: number;
   items: { leadId: string; name: string; brand: string; status: string; needsPerson: boolean; batch: number }[];
@@ -34,21 +32,9 @@ export async function GET() {
     poolCount(user.brandIds),
     db.queueItem.count({ where: { userId: user.id, doneAt: { gte: startOfTodayPkt() } } }),
   ]);
-  // Progress within the current batch (a batch can be smaller than the batch size if few leads were waiting)
-  let batchTotal = 0;
-  let batchDone = 0;
-  if (items.length) {
-    const where = { userId: user.id, batch: items[0].batch, assignedAt: { gte: startOfTodayPkt() } };
-    [batchTotal, batchDone] = await Promise.all([
-      db.queueItem.count({ where }),
-      db.queueItem.count({ where: { ...where, doneAt: { not: null } } }),
-    ]);
-  }
   const body: QueueResponse = {
     auto,
     batchSize,
-    batchTotal,
-    batchDone,
     waiting,
     doneToday,
     // Same priority as "Get next": wants a person, then booked consultation, then oldest

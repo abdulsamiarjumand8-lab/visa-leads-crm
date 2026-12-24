@@ -1,6 +1,6 @@
 // The agent queue. Two modes, chosen by each agent:
-//  - Manual: the agent clicks "Get next 5 leads", works them, presses Done on each,
-//    and only then can take the next batch.
+//  - Manual: each click on "Get next 5 leads" adds the next batch, even if earlier leads
+//    are still open. Done takes a lead off the list.
 //  - Auto: the agent always has up to 5 leads. Setting a lead's status by hand (anything
 //    but New) finishes it and the next waiting lead comes in straight away.
 // Unfinished leads go back to the pool at midnight in both modes.
@@ -108,11 +108,9 @@ async function takeLeads(userId: string, brandIds: string[], count: number, batc
   });
 }
 
-/** Manual mode: gives the agent the next batch, once the current one is finished. */
+/** Manual mode: gives the agent the next batch. Leads they already have stay in their queue. */
 export async function pullNextBatch(userId: string): Promise<{ taken: number }> {
   const { brandIds } = await agentBrands(userId);
-  const open = await db.queueItem.count({ where: { userId, ...OPEN } });
-  if (open > 0) throw new QueueError(`Finish your current ${open} lead${open === 1 ? "" : "s"} first.`);
   return { taken: await takeLeads(userId, brandIds, await getQueueBatchSize()) };
 }
 

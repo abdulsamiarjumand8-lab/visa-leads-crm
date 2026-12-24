@@ -149,13 +149,21 @@ test("agent works through a queue batch of leads", async ({ page }) => {
   await expect(panel.getByRole("status")).toContainText(/You got \d new lead/);
   const items = page.getByTestId("queue-item");
   await expect(items.first()).toBeVisible();
-  const count = await items.count();
-  expect(count).toBeGreaterThan(0);
-  expect(count).toBeLessThanOrEqual(5);
+  const first = await items.count();
+  expect(first).toBeGreaterThan(0);
+  expect(first).toBeLessThanOrEqual(5);
 
-  // Can't take more until these are finished
-  await page.getByTestId("get-next").click();
-  await expect(panel.getByRole("alert")).toContainText("Finish your current");
+  // Can take more at any time; the unfinished ones stay
+  const [res] = await Promise.all([
+    page.waitForResponse((r) => r.request().method() === "POST"),
+    page.getByTestId("get-next").click(),
+  ]);
+  expect(res.ok()).toBe(true);
+  await expect(page.getByTestId("get-next")).toBeEnabled();
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  const count = await items.count();
+  expect(count).toBeGreaterThanOrEqual(first);
+  await expect(page.getByTestId("queue-progress")).toContainText(`${count} open`);
 
   // Open a lead that is still "New": Done is refused until its status changes
   const newItem = items.filter({ hasText: "New" }).first();
