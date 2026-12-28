@@ -265,6 +265,8 @@ model Lead {
   @@index([status])
   @@index([createdAt])
   @@index([assignedAgentId])
+  /// Chat list order. The migration adds NULLS LAST, which Prisma can't express here.
+  @@index([lastMessageAt(sort: Desc), createdAt(sort: Desc)])
 }
 
 model Message {

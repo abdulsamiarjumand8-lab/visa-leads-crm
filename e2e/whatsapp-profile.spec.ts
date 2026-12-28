@@ -18,7 +18,7 @@ test("administrator can open, edit and explicitly confirm a WhatsApp profile; ag
   });
   await page.goto("/login");
   await page.getByLabel("Email").fill(process.env.SEED_ADMIN_EMAIL || "admin@example.com");
-  await page.getByLabel("Password").fill(process.env.SEED_ADMIN_PASSWORD || "ChangeMe123!");
+  await page.getByLabel("Password", { exact: true }).fill(process.env.SEED_ADMIN_PASSWORD || "ChangeMe123!");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/chats$/);
   await page.getByRole("link", { name: "WhatsApp profile" }).click();
@@ -33,8 +33,9 @@ test("administrator can open, edit and explicitly confirm a WhatsApp profile; ag
   await expect(page.getByLabel("Description")).toHaveValue("New description");
   expect(submitted).toBe(true);
   await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/login$/); // or the email below lands in this page's "Business email"
   await page.getByLabel("Email").fill("agent1@example.com");
-  await page.getByLabel("Password").fill("AgentPass123!");
+  await page.getByLabel("Password", { exact: true }).fill("AgentPass123!");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/chats$/);
   await expect(page.getByRole("link", { name: "WhatsApp profile" })).toHaveCount(0);

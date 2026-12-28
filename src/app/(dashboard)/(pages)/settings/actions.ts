@@ -168,7 +168,7 @@ export async function updateUser(userId: string, _prev: FormState, form: FormDat
   ]);
   await audit(admin.id, "user.updated", "User", userId, { role, active, passwordReset: !!password, transferNumbers: numberIds.length });
   revalidatePath("/settings/users");
-  return { ok: "Saved." };
+  return { ok: password ? "Saved. The new password works now; the old one no longer does." : "Saved." };
 }
 
 // ───────── chat transfer ─────────

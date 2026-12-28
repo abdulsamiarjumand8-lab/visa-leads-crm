@@ -1,12 +1,22 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 const ADMIN = { email: process.env.SEED_ADMIN_EMAIL || "admin@example.com", password: process.env.SEED_ADMIN_PASSWORD || "ChangeMe123!" };
+// The browser logs an error whenever the Content-Security-Policy blocks something the portal needs
+const blocked: string[] = [];
+test.beforeEach(({ context }) => {
+  blocked.length = 0;
+  context.on("console", (m) => {
+    if (/Content Security Policy/i.test(m.text())) blocked.push(m.text());
+  });
+});
+test.afterEach(() => expect(blocked).toEqual([]));
+
 const AGENT = { email: "agent1@example.com", password: "AgentPass123!" };
 
 async function login(page: Page, who: { email: string; password: string }) {
   await page.goto("/login");
   await page.getByLabel("Email").fill(who.email);
-  await page.getByLabel("Password").fill(who.password);
+  await page.getByLabel("Password", { exact: true }).fill(who.password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/chats$/);
   // Agents land on "My queue"; admins on the full chat list
@@ -41,7 +51,7 @@ test("redirects to login and rejects a wrong password", async ({ page }) => {
   await page.goto("/chats");
   await expect(page).toHaveURL(/\/login$/);
   await page.getByLabel("Email").fill(ADMIN.email);
-  await page.getByLabel("Password").fill("wrong-password");
+  await page.getByLabel("Password", { exact: true }).fill("wrong-password");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByText("Wrong email or password.")).toBeVisible();
   await expect(page).toHaveURL(/\/login$/);
@@ -318,6 +328,15 @@ test("agent sends a photo with a caption and records a voice message", async ({ 
   await page.waitForTimeout(1500);
   await page.getByRole("button", { name: "Send voice message" }).click();
   await expect(page.getByTestId("bubble-agent").last().getByTestId("media-voice")).toBeVisible({ timeout: 30_000 });
+  // It can really be loaded for playing under the site's security policy
+  const playable = await page.getByTestId("bubble-agent").last().locator("audio").evaluate(
+    (el: HTMLAudioElement) => new Promise((ok) => {
+      const a = new Audio(el.currentSrc || el.src || el.querySelector("source")?.src);
+      a.onloadedmetadata = () => ok(true);
+      a.onerror = () => ok(false);
+    }),
+  );
+  expect(playable).toBe(true);
 
   // The mic turns into a send button while typing
   await page.getByRole("textbox", { name: "Reply" }).fill("hello");
@@ -394,7 +413,7 @@ test("admin creates an agent with a simple password and several transfer numbers
   const fill = async (role: string) => {
     await form.getByLabel("Full name").fill("Simple Sam");
     await form.getByLabel("Email").fill("sam@example.com");
-    await form.getByLabel("Password").fill("12");
+    await form.getByLabel("Password", { exact: true }).fill("12");
     await form.getByLabel("Role").selectOption(role);
   };
   // Admins still need a longer password
@@ -428,4 +447,27 @@ test("admin creates an agent with a simple password and several transfer numbers
   const p2 = await ctx.newPage();
   await login(p2, { email: "sam@example.com", password: "12" });
   await ctx.close();
+
+  // Change Sam's password; the eye button shows what is typed
+  await page.reload();
+  const field = card.getByLabel("Change password");
+  await field.fill("34");
+  await expect(field).toHaveAttribute("type", "password");
+  await card.getByRole("button", { name: "Show password" }).click();
+  await expect(field).toHaveAttribute("type", "text");
+  await expect(field).toHaveValue("34");
+  await card.getByRole("button", { name: "Hide password" }).click();
+  await card.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(card.getByRole("status")).toContainText("The new password works now");
+
+  // The old password is refused, the new one works
+  const ctx2 = await browser.newContext();
+  const p3 = await ctx2.newPage();
+  await p3.goto("/login");
+  await p3.getByLabel("Email").fill("sam@example.com");
+  await p3.getByLabel("Password", { exact: true }).fill("12");
+  await p3.getByRole("button", { name: "Sign in" }).click();
+  await expect(p3.getByText("Wrong email or password.")).toBeVisible();
+  await login(p3, { email: "sam@example.com", password: "34" });
+  await ctx2.close();
 });

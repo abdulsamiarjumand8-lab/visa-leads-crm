@@ -8,6 +8,7 @@ import {
   addTransferNumber, createUser, releaseAgentQueue, removeTransferNumber, updateQueueSettings, updateTransferSettings, updateUser,
 } from "../actions";
 
+import { PasswordInput } from "@/components/password-input";
 import { NumberPicker } from "./number-picker";
 
 export const metadata = { title: "Team · Visa Leads CRM" };
@@ -161,7 +162,6 @@ export default async function UsersPage() {
                 <option value="ADMIN">Admin</option>
               </select>
               <label className="flex items-center gap-1"><input type="checkbox" name="active" defaultChecked={u.active} /> Active</label>
-              <input name="password" type="password" className="input w-64" placeholder="New password (leave empty to keep)" autoComplete="new-password" aria-label="New password" />
               <input
                 name="alertEmail"
                 type="email"
@@ -174,6 +174,10 @@ export default async function UsersPage() {
             </div>
             <BrandBoxes selected={u.brands.map((b) => b.brandId)} />
             <NumberPicker options={numberOptions} selected={u.transferNumbers.map((n) => n.numberId)} who={u.name} />
+            <div className="max-w-md">
+              <label htmlFor={`password-${u.id}`} className="label">Change password</label>
+              <PasswordInput id={`password-${u.id}`} name="password" placeholder="Type a new password, or leave empty to keep the old one" autoComplete="new-password" />
+            </div>
           </ActionForm>
         </section>
         );
@@ -185,7 +189,7 @@ export default async function UsersPage() {
           <div className="grid gap-2 md:grid-cols-2">
             <input name="name" className="input" placeholder="Full name" aria-label="Full name" />
             <input name="email" type="email" className="input" placeholder="Email" aria-label="Email" />
-            <input name="password" type="password" className="input" placeholder="Password (admins: min 10 characters)" autoComplete="new-password" aria-label="Password" />
+            <PasswordInput name="password" placeholder="Password (admins: min 10 characters)" autoComplete="new-password" aria-label="Password" />
             <select name="role" defaultValue="AGENT" className="input" aria-label="Role">
               <option value="AGENT">Agent</option>
               <option value="ADMIN">Admin</option>
