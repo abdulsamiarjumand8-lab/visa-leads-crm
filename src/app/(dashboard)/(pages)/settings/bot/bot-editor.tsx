@@ -4,7 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { complianceProblem } from "@/lib/bot/compliance";
 import { decide, DOC_KINDS, type Action, type BotInput, type LeadState } from "@/lib/bot/engine";
 import { LIMITS, newStepKey, SAVE_TO_LABEL, DEFAULT_SCRIPT, type ReadyAnswer, type SaveTo, type ScriptStep } from "@/lib/bot/script";
-import { DEFAULT_TEXTS, makeTextLookup, TEXT_HELP, type TextKey } from "@/lib/bot/texts";
+import { DEFAULT_TEXTS, isOptionalText, makeTextLookup, TEXT_HELP, type TextKey } from "@/lib/bot/texts";
 import { saveBotMessages, saveBotScript, saveReadyAnswers, setBotEnabled, type SaveResult } from "./actions";
 
 type Tab = "script" | "ready" | "messages";
@@ -151,7 +151,7 @@ export function BotEditor(props: {
               </p>
               {!steps.some((s) => s.enabled) && (
                 <p className="rounded-xl border border-line bg-panel-2 p-3 text-sm text-ink" role="note">
-                  All steps are off: the bot sends only the greeting and the “handover end” message, then your team takes over the chat.
+                  All steps are off: the bot sends only the greeting and the “handover end” message (if it isn’t empty), then your team takes over the chat.
                 </p>
               )}
               {steps.map((s, i) => (
@@ -265,7 +265,7 @@ export function BotEditor(props: {
                       className="input"
                       rows={DEFAULT_TEXTS[k].length > 60 ? 4 : 1}
                       value={texts[k]}
-                      placeholder={k === "disclaimer" && locale === "en" ? "Empty: no disclaimer is sent" : DEFAULT_TEXTS[k]}
+                      placeholder={isOptionalText(k, locale) ? "Empty: this message is not sent" : DEFAULT_TEXTS[k]}
                       onChange={(e) => {
                         setTexts((t) => ({ ...t, [k]: e.target.value }));
                         setDirty((d) => ({ ...d, messages: true }));
@@ -450,7 +450,7 @@ function Preview({
   const [err, setErr] = useState("");
 
   const ctx = useMemo(() => {
-    const overrides = Object.fromEntries(Object.entries(texts).filter(([k, v]) => v.trim() || (k === "disclaimer" && locale === "en")));
+    const overrides = Object.fromEntries(Object.entries(texts).filter(([k, v]) => v.trim() || isOptionalText(k, locale)));
     return {
       t: makeTextLookup(overrides, { brand: brand.name, hours: brand.hours || "closed" }),
       brand: brand.name,

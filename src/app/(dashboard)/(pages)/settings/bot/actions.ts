@@ -4,7 +4,7 @@ import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { complianceProblem } from "@/lib/bot/compliance";
 import { LIMITS, type ScriptStep } from "@/lib/bot/script";
-import { DEFAULT_TEXTS } from "@/lib/bot/texts";
+import { DEFAULT_TEXTS, isOptionalText } from "@/lib/bot/texts";
 import { db } from "@/lib/db";
 
 export type SaveResult = { error?: string; ok?: string };
@@ -142,9 +142,7 @@ export async function saveBotMessages(brandId: string, locale: string, raw: Reco
   }
   for (const key of Object.keys(DEFAULT_TEXTS) as (keyof typeof DEFAULT_TEXTS)[]) {
     const body = String(raw[key] ?? "").trim();
-    // An empty box means "use the standard text", except the English disclaimer: empty = send none
-    const noDisclaimer = key === "disclaimer" && locale === "en" && !body;
-    if ((!body && !noDisclaimer) || (locale === "en" && body === DEFAULT_TEXTS[key])) {
+    if ((!body && !isOptionalText(key, locale)) || (locale === "en" && body === DEFAULT_TEXTS[key])) {
       await db.botText.deleteMany({ where: { brandId, locale, key } });
     } else {
       await db.botText.upsert({

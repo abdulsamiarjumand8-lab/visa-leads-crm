@@ -225,7 +225,7 @@ function advance(from: number, ctx: BotContext, name: string | null): Action[] {
 
 function handoff(text: string, reason: string): Action[] {
   return [
-    { type: "send_text", text },
+    ...(text ? [{ type: "send_text", text } as const] : []), // a brand can switch the "handover end" message off
     { type: "update_lead", data: { botStep: "HUMAN", botPaused: true } },
     { type: "create_task", taskType: "HUMAN_HANDOFF" },
     { type: "notify_agents", reason },

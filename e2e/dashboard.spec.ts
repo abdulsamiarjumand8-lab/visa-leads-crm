@@ -254,6 +254,19 @@ test("admin edits the bot script, tries it in the preview and saves", async ({ p
   await page.getByLabel("Preview message").press("Enter");
   await expect(preview).toContainText("human agent");
   await expect(preview).not.toContainText("legal advice");
+
+  // So can the "handover end" message: the client then gets only the greeting
+  await page.getByRole("textbox", { name: /^handover end/i }).fill("");
+  await page.getByRole("button", { name: "Save messages" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Messages saved" })).toBeVisible();
+  await page.reload();
+  await page.getByRole("tab", { name: "Messages" }).click();
+  await expect(page.getByRole("textbox", { name: /^handover end/i })).toHaveValue("");
+  await page.getByLabel("Preview message").fill("Hi");
+  await page.getByLabel("Preview message").press("Enter");
+  await expect(preview).toContainText("Bot paused: a person takes over");
+  await expect(preview).toContainText("welcome to");
+  await expect(preview).not.toContainText("human agent");
 });
 
 test("WhatsApp button opens the client's chat and copies a call summary", async ({ page, context }) => {

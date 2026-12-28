@@ -419,6 +419,14 @@ describe("optional parts", () => {
     expect(all[1]).toEqual([]); // the bot stays quiet after that
   });
 
+  it("an empty handover message sends nothing, but a person still takes over", () => {
+    const c = ctx({ script: [], t: makeTextLookup({ handover_end: "" }, { brand: "Velvet Sky Immigration" }) });
+    const a = decide(lead(), text("hi"), c);
+    expect(sentTexts(a)).toHaveLength(1); // the greeting
+    expect(updates(a)).toEqual({ botStep: "HUMAN", botPaused: true });
+    expect(a.map((x) => x.type)).toEqual(expect.arrayContaining(["create_task", "notify_agents"]));
+  });
+
   it("all steps switched off in the middle of a chat: a person takes over, also after a photo", () => {
     for (const input of [text("Ali Khan"), { kind: "media", media: "image" } as BotInput]) {
       const a = decide(lead({ step: "name" }), input, ctx({ script: [] }));

@@ -46,6 +46,9 @@ export const DEFAULT_TEXTS = {
 
 export type TextKey = keyof typeof DEFAULT_TEXTS;
 
+/** Messages a brand can remove by saving them empty. Any other empty box means "use the standard text". */
+export const isOptionalText = (key: string, locale: string) => locale === "en" && (key === "disclaimer" || key === "handover_end");
+
 export const TEXT_HELP: Partial<Record<TextKey, string>> = {
   greeting: "First message to a new lead (the disclaimer is added after it automatically)",
   disclaimer: "Sent under the greeting. Leave empty to send no disclaimer",
@@ -54,7 +57,7 @@ export const TEXT_HELP: Partial<Record<TextKey, string>> = {
   fallback: "When the client types instead of tapping an option (the options are sent again after it)",
   handoff: "When the client taps Talk to a person. The bot then stays quiet until a team member replies",
   handover_end:
-    "After the last question: tells the client they were talking to the AI assistant and a person will take over",
+    "After the last question: tells the client a person will take over. Leave empty to send nothing (your team still takes over the chat)",
   media_received: "When the client sends a photo, video or document (the current question is asked again after it)",
   docs_progress: "Documents step: after each file while more are needed. {{received}} and {{needed}} are the counts",
   docs_done: "Documents step: once enough files have arrived",
