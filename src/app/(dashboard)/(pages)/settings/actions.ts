@@ -6,7 +6,7 @@ import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { DAYS, DEFAULT_OFFICE_HOURS, type OfficeHours } from "@/lib/office-hours";
-import { releaseUnfinished } from "@/lib/leads/queue";
+import { releaseUnfinished, shareWaiting } from "@/lib/leads/queue";
 import { SETTINGS, setSetting } from "@/lib/settings";
 
 export type FormState = { error?: string; ok?: string };
@@ -224,12 +224,19 @@ export async function updateQueueSettings(_prev: FormState, form: FormData): Pro
   const size = Number(form.get("queueBatchSize"));
   const { min, max } = SETTINGS.queueBatchSize;
   if (!Number.isInteger(size) || size < min || size > max) return { error: `Batch size must be between ${min} and ${max}.` };
-  const mode = form.get("newLeadAssignment") === "round_robin" ? "round_robin" : "queue";
   await setSetting("queueBatchSize", size);
-  await setSetting("newLeadAssignment", mode);
-  await audit(admin.id, "settings.queue_updated", "AppSetting", undefined, { size, mode });
+  await audit(admin.id, "settings.queue_updated", "AppSetting", undefined, { size });
   revalidatePath("/settings/users");
   return { ok: "Queue settings saved." };
+}
+
+/** Queue switch. Off: new leads are shared among online agents. Leads agents already have stay with them. */
+export async function setQueueOn(on: boolean) {
+  const admin = await requireAdmin();
+  await setSetting("newLeadAssignment", on ? "queue" : "round_robin");
+  await audit(admin.id, on ? "settings.queue_on" : "settings.queue_off", "AppSetting");
+  if (!on) await shareWaiting();
+  revalidatePath("/settings/users");
 }
 
 export async function releaseAgentQueue(userId: string) {

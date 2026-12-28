@@ -2,6 +2,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { LogoutIcon } from "@/components/icons";
 import { Suspense } from "react";
+import { OnlinePing } from "@/components/online-ping";
 import { NavProgress } from "@/components/nav-progress";
 import { logout } from "../login/actions";
 import { NavLinks, type NavItem } from "./nav-links";
@@ -39,6 +40,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       <Suspense fallback={null}>
         <NavProgress />
       </Suspense>
+      <OnlinePing />
       {/* Icon rail like WhatsApp desktop (bottom bar on phones) */}
       <aside className="flex shrink-0 items-center justify-between gap-2 border-t border-line bg-panel-2 px-3 py-1.5 md:w-16 md:flex-col md:border-r md:border-t-0 md:px-0 md:py-3">
         <NavLinks items={nav} />

@@ -33,6 +33,8 @@ export async function login(_prev: { error: string }, form: FormData): Promise<{
 
 export async function logout() {
   const session = await getSession();
+  // Offline straight away, so no more leads are shared to them
+  if (session.userId) await db.user.updateMany({ where: { id: session.userId }, data: { lastSeenAt: null } });
   session.destroy();
   redirect("/login");
 }

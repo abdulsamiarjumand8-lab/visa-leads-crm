@@ -213,3 +213,27 @@ describe("brand bot settings", () => {
     expect((await lead()).optedOut).toBe(true);
   });
 });
+
+describe("who gets a new lead", () => {
+  async function onlineAgent() {
+    const brand = await db.brand.findFirstOrThrow();
+    return db.user.create({
+      data: { name: "On", email: "on@test.local", passwordHash: "x", role: "AGENT", lastSeenAt: new Date(), brands: { create: { brandId: brand.id } } },
+    });
+  }
+
+  it("queue on: waits in the pool", async () => {
+    await onlineAgent();
+    await deliver(textMessage(FROM, "Hi"));
+    expect((await lead()).assignedAgentId).toBeNull();
+  });
+
+  it("queue off: goes to the online agent, and the bot still answers", async () => {
+    await db.appSetting.create({ data: { key: "newLeadAssignment", value: "round_robin" } });
+    const a = await onlineAgent();
+    await deliver(textMessage(FROM, "Hi"));
+    expect((await lead()).assignedAgentId).toBe(a.id);
+    expect(await db.queueItem.count({ where: { userId: a.id } })).toBe(1);
+    expect((await outbound()).length).toBeGreaterThan(0);
+  });
+});

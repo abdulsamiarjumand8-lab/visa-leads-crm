@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { LeadStatus } from "@prisma/client";
 import { db } from "@/lib/db";
-import { autoAdvance, getMyQueue, markDone, pullNextBatch, QueueError, releaseUnfinished, setQueueAuto, topUpQueue } from "@/lib/leads/queue";
+import { autoAdvance, getMyQueue, markDone, pullNextBatch, QueueError, releaseUnfinished, setQueueAuto, shareNewLead, shareWaiting, topUpQueue } from "@/lib/leads/queue";
 import { setSetting } from "@/lib/settings";
 import { createTestBrand, resetDb } from "../helpers/db";
 
@@ -225,5 +225,95 @@ describe("Auto mode", () => {
     await lead();
     expect(await topUpQueue(a.id)).toEqual({ taken: 2 });
     expect(await getMyQueue(a.id)).toHaveLength(3);
+  });
+});
+
+describe("queue switched off: leads are shared among online agents", () => {
+  const seen = (id: string, msAgo: number | null) =>
+    db.user.update({ where: { id }, data: { lastSeenAt: msAgo === null ? null : new Date(Date.now() - msAgo) } });
+  const owner = async (id: string) => (await db.lead.findUniqueOrThrow({ where: { id } })).assignedAgentId;
+  async function online(name: string, brands = [brandId]) {
+    const a = await agent(name, brands);
+    await seen(a.id, 0);
+    return a;
+  }
+  beforeEach(() => setSetting("newLeadAssignment", "round_robin"));
+
+  it("gives new leads one by one, in turn, with no limit", async () => {
+    await setSetting("queueBatchSize", 1);
+    const [a, b, c] = [await online("A"), await online("B"), await online("C")];
+    const got: (string | null)[] = [];
+    for (let i = 0; i < 6; i++) {
+      const l = await lead();
+      expect(await shareNewLead(l.id)).toEqual({ shared: 1 });
+      got.push(await owner(l.id));
+    }
+    expect(got).toEqual([a.id, b.id, c.id, a.id, b.id, c.id]);
+    expect(await getMyQueue(a.id)).toHaveLength(2);
+  });
+
+  it("skips agents who are offline, signed out, inactive or on another brand, and admins", async () => {
+    const away = await online("Away");
+    await seen(away.id, 4 * 60_000);
+    await seen((await online("Out")).id, null);
+    await db.user.update({ where: { id: (await online("Inactive")).id }, data: { active: false } });
+    await db.user.update({ where: { id: (await online("Boss")).id }, data: { role: "ADMIN" } });
+    await online("Other brand", [otherBrandId]);
+    const l = await lead();
+    expect(await shareNewLead(l.id)).toEqual({ shared: 0 });
+    expect(await owner(l.id)).toBeNull();
+
+    const here = await online("Here");
+    await shareNewLead(l.id);
+    expect(await owner(l.id)).toBe(here.id);
+  });
+
+  it("shares leads that waited evenly, up to the batch size each, and more as leads are finished", async () => {
+    const [a, b] = [await online("A"), await online("B")]; // batch size is 3
+    for (let i = 0; i < 8; i++) await lead();
+    expect(await shareWaiting()).toEqual({ shared: 6 });
+    expect(await shareWaiting()).toEqual({ shared: 0 });
+    const mine = await getMyQueue(a.id);
+    expect(mine).toHaveLength(3);
+    expect(await getMyQueue(b.id)).toHaveLength(3);
+
+    // Finishing one (no Auto mode needed) brings in the next
+    await db.lead.update({ where: { id: mine[0].leadId }, data: { status: "CONTACTED" } });
+    expect(await autoAdvance(a.id, mine[0].leadId)).toMatchObject({ finished: true });
+    expect(await getMyQueue(a.id)).toHaveLength(3);
+    expect(await db.lead.count({ where: { assignedAgentId: null } })).toBe(1);
+  });
+
+  it("a chat the bot closed doesn't use up a place", async () => {
+    await setSetting("queueBatchSize", 1);
+    const a = await online("A");
+    const first = await lead();
+    await shareNewLead(first.id);
+    const next = await lead();
+    expect(await shareWaiting()).toEqual({ shared: 0 });
+    await db.lead.update({ where: { id: first.id }, data: { status: "TRANSFERRED" } });
+    expect(await shareWaiting()).toEqual({ shared: 1 });
+    expect(await owner(next.id)).toBe(a.id);
+  });
+
+  it("many leads at the same moment are shared fairly, each to one agent", async () => {
+    const [a, b] = [await online("A"), await online("B")];
+    const leads = [];
+    for (let i = 0; i < 8; i++) leads.push(await lead());
+    await Promise.all([...leads.map((l) => shareNewLead(l.id)), shareWaiting()]);
+    expect(await getMyQueue(a.id)).toHaveLength(4);
+    expect(await getMyQueue(b.id)).toHaveLength(4);
+    expect(await db.queueItem.count()).toBe(8);
+  });
+
+  it("agents can't take leads by hand; with the queue on nothing is shared", async () => {
+    const a = await online("A");
+    const l = await lead();
+    await expect(pullNextBatch(a.id)).rejects.toBeInstanceOf(QueueError);
+    await setSetting("newLeadAssignment", "queue");
+    expect(await shareNewLead(l.id)).toEqual({ shared: 0 });
+    expect(await shareWaiting()).toEqual({ shared: 0 });
+    expect(await owner(l.id)).toBeNull();
+    expect(await pullNextBatch(a.id)).toEqual({ taken: 1 });
   });
 });

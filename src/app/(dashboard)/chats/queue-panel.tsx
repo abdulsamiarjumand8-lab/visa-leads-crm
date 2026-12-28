@@ -73,7 +73,12 @@ export function QueuePanel() {
             {open ? `${open} open · ` : ""}{data.doneToday} done today
           </span>
         </div>
-        <div className="grid grid-cols-2 gap-1 rounded-full bg-slate-100 p-1 text-xs font-medium" role="radiogroup" aria-label="Queue mode">
+        {!data.queueOn && (
+          <p className="text-xs text-slate-500">
+            New leads come to you automatically while you have the CRM open. Set a status on a lead (anything but New) to finish it.
+          </p>
+        )}
+        {data.queueOn && <div className="grid grid-cols-2 gap-1 rounded-full bg-slate-100 p-1 text-xs font-medium" role="radiogroup" aria-label="Queue mode">
           {([false, true] as const).map((auto) => (
             <button
               key={String(auto)}
@@ -89,8 +94,8 @@ export function QueuePanel() {
               {auto ? "Auto" : `Manual (${data.batchSize} at a time)`}
             </button>
           ))}
-        </div>
-        {data.auto ? (
+        </div>}
+        {!data.queueOn ? null : data.auto ? (
           <p className="text-xs text-slate-500">
             Set a status on a lead (anything but New) and the next waiting lead comes in automatically. {data.waiting} waiting.
           </p>
@@ -117,7 +122,7 @@ export function QueuePanel() {
       <ul className="min-h-0 flex-1 overflow-y-auto">
         {open === 0 && (
           <li className="p-6 text-center text-sm text-slate-400">
-            {data.auto ? (
+            {data.auto || !data.queueOn ? (
               "No waiting leads right now. New ones will appear here by themselves."
             ) : (
               <>Your queue is empty. Click <b>Get next {data.batchSize} leads</b> to start.</>
@@ -142,7 +147,7 @@ export function QueuePanel() {
                 <span className="truncate text-slate-500">{i.brand}</span>
               </div>
             </Link>
-            {!data.auto && <button
+            {data.queueOn && !data.auto && <button
               type="button"
               className="btn btn-sm"
               onClick={() => done(i.leadId)}

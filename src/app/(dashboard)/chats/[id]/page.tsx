@@ -10,6 +10,7 @@ import { buildCallSummary, formatNumber } from "@/lib/leads/summary";
 import { db } from "@/lib/db";
 import { CHANNEL_LABEL, TIMELINE_LABEL, VISA_LABEL, fmtDateTime } from "@/lib/labels";
 import { PRESENCE_WINDOW_MS } from "@/lib/leads/filters";
+import { isQueueOn } from "@/lib/settings";
 import { isWindowOpen, windowClosesAt } from "@/lib/leads/window";
 import { addNote, assignAgent, completeTask, setBotPaused } from "../../lead-actions";
 import {
@@ -49,6 +50,7 @@ export default async function ChatPage({ params }: { params: Promise<{ id: strin
   const lead = await getLeadForUser(user, id);
   if (!lead) notFound();
 
+  const queueOn = await isQueueOn();
   const [messages, notes, tasks, agents, templates, touchpoints, workingBy, myQueueItem, script, transferNumbers, transfers] = await Promise.all([
     db.message.findMany({
       where: { leadId: lead.id },
@@ -177,7 +179,7 @@ export default async function ChatPage({ params }: { params: Promise<{ id: strin
         <div className="flex max-w-full flex-wrap items-center gap-2" data-testid="lead-status-control">
           <StatusSelect leadId={lead.id} status={lead.status} />
           {/* In Auto mode setting the status finishes the lead, so there's no Done button */}
-          {myQueueItem && !myQueueItem.user.queueAuto && <QueueDoneButton leadId={lead.id} />}
+          {myQueueItem && queueOn && !myQueueItem.user.queueAuto && <QueueDoneButton leadId={lead.id} />}
           {!lead.optedOut && <TransferButton leadId={lead.id} options={transferOptions} current={lead.transferNumber} />}
           {!lead.optedOut && <WhatsAppCallButton leadId={lead.id} phone={lead.waNumber} summary={callSummary} callFrom={lead.brand.waDisplayNumber ? `${lead.brand.name} · ${formatNumber(lead.brand.waDisplayNumber)}` : null} />}
           {!lead.optedOut && (

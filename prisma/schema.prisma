@@ -153,6 +153,8 @@ model User {
   alertEmail   String?
   /// Agent queue mode: false = Manual (batches of 5 + Done), true = Auto (a new lead comes as each one is finished)
   queueAuto    Boolean  @default(false)
+  /// Last time this person had the CRM open (see src/lib/online.ts). Empty after signing out.
+  lastSeenAt   DateTime?
   createdAt    DateTime @default(now())
 
   transferNumbers UserTransferNumber[]

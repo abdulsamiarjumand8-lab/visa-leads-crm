@@ -14,8 +14,7 @@ import { markRead, type OutgoingMessage } from "@/lib/meta/whatsapp-client";
 import { downloadWhatsAppMedia, MediaTooLargeError } from "@/lib/meta/whatsapp-media";
 import type { WaInbound, WaMedia, WaStatus } from "@/lib/meta/whatsapp-parse";
 import { sendEmail } from "@/lib/notify";
-import { getNewLeadAssignment } from "@/lib/settings";
-import { pickAgentForBrand } from "./assign";
+import { shareNewLead } from "./queue";
 import { sendToLead } from "./outbound";
 import { autoTransfer } from "./transfer";
 
@@ -46,8 +45,6 @@ export async function handleWhatsAppInbound(ev: WaInbound, now = new Date()): Pr
         sourceChannel: src.channel,
         sourceDetail: src.detail,
         campaignRef: src.campaignRef,
-        // Queue mode (default): the lead waits until an agent takes it with "Get next leads".
-        assignedAgentId: (await getNewLeadAssignment()) === "round_robin" ? await pickAgentForBrand(brand.id) : null,
         consentAt: ev.timestamp, // they messaged us first
       },
     });
@@ -61,6 +58,9 @@ export async function handleWhatsAppInbound(ev: WaInbound, now = new Date()): Pr
     await db.auditLog.create({
       data: { action: "lead.created", entity: "Lead", entityId: lead.id, meta: { source: src.channel } },
     });
+    // Queue on: the lead waits until an agent takes it. Queue off: it goes to an online agent now.
+    // If this fails the lead simply stays in the pool, so the client's message is never held up.
+    await shareNewLead(lead.id).catch((e) => console.error("[queue] could not share the new lead", e));
   }
 
   // 2. Save the inbound message

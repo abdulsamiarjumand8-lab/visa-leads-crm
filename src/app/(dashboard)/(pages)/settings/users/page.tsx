@@ -3,26 +3,29 @@ import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { poolWhere, teamQueueProgress } from "@/lib/leads/queue";
 import { formatNumber } from "@/lib/leads/summary";
-import { getAutoTransferNumber, getNewLeadAssignment, getQueueBatchSize, getTransferTemplateId, SETTINGS } from "@/lib/settings";
+import { getAutoTransferNumber, getQueueBatchSize, getTransferTemplateId, isQueueOn, SETTINGS } from "@/lib/settings";
 import {
   addTransferNumber, createUser, releaseAgentQueue, removeTransferNumber, updateQueueSettings, updateTransferSettings, updateUser,
 } from "../actions";
 
 import { PasswordInput } from "@/components/password-input";
+import { isOnline } from "@/lib/online";
 import { NumberPicker } from "./number-picker";
+import { OnlineBadge, OnlineProvider } from "./online-badge";
+import { QueueSwitch } from "./queue-switch";
 
 export const metadata = { title: "Team · Visa Leads CRM" };
 
 export default async function UsersPage() {
   const me = await requireAdmin();
-  const [users, brands, batchSize, assignment, progress, waiting, autoNumber, transferTemplateId, templates, numbers] = await Promise.all([
+  const [users, brands, batchSize, queueOn, progress, waiting, autoNumber, transferTemplateId, templates, numbers] = await Promise.all([
     db.user.findMany({
       orderBy: [{ active: "desc" }, { name: "asc" }],
       include: { brands: true, transferNumbers: { select: { numberId: true } } },
     }),
     db.brand.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
     getQueueBatchSize(),
-    getNewLeadAssignment(),
+    isQueueOn(),
     teamQueueProgress(),
     db.lead.count({ where: poolWhere() }),
     getAutoTransferNumber(),
@@ -77,22 +80,12 @@ export default async function UsersPage() {
 
       <section className="card max-w-2xl" aria-label="Queue settings">
         <h2 className="mb-2 font-semibold">Lead queue</h2>
+        <QueueSwitch on={queueOn} batchSize={batchSize} />
         <ActionForm action={updateQueueSettings} submitLabel="Save queue settings">
           <label className="flex items-center gap-3 text-sm">
-            <span className="w-56">Leads per &ldquo;Get next&rdquo; batch</span>
+            <span className="w-56">Leads per agent at a time</span>
             <input name="queueBatchSize" type="number" min={SETTINGS.queueBatchSize.min} max={SETTINGS.queueBatchSize.max} defaultValue={batchSize} className="input w-24" aria-label="Batch size" />
           </label>
-          <fieldset className="space-y-1 text-sm">
-            <legend className="mb-1">New WhatsApp leads</legend>
-            <label className="flex items-center gap-2">
-              <input type="radio" name="newLeadAssignment" value="queue" defaultChecked={assignment === "queue"} />
-              Wait in the pool until an agent clicks &ldquo;Get next leads&rdquo; (recommended)
-            </label>
-            <label className="flex items-center gap-2">
-              <input type="radio" name="newLeadAssignment" value="round_robin" defaultChecked={assignment === "round_robin"} />
-              Give to agents automatically, in turn (round-robin)
-            </label>
-          </fieldset>
           <p className="text-xs text-slate-500">
             {waiting} lead{waiting === 1 ? "" : "s"} waiting in the pool now. Unfinished queue leads go back to the pool at midnight (Pakistan time).
           </p>
@@ -133,6 +126,7 @@ export default async function UsersPage() {
         </ActionForm>
       </section>
 
+      <OnlineProvider initial={users.filter((u) => u.active && isOnline(u.lastSeenAt)).map((u) => u.id)}>
       {users.map((u) => {
         const q = progress.get(u.id);
         return (
@@ -140,6 +134,7 @@ export default async function UsersPage() {
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <span className="font-medium">{u.name}</span>
             <span className="text-sm text-slate-500">{u.email}</span>
+            {u.role === "AGENT" && u.active && <OnlineBadge userId={u.id} />}
             {!u.active && <span className="rounded bg-slate-200 px-2 text-xs">inactive</span>}
             {u.id === me.id && <span className="rounded bg-sky-100 px-2 text-xs text-sky-800">you</span>}
             {u.role === "AGENT" && (
@@ -182,6 +177,7 @@ export default async function UsersPage() {
         </section>
         );
       })}
+      </OnlineProvider>
 
       <section className="card max-w-2xl">
         <h2 className="mb-2 font-semibold">Add a team member</h2>

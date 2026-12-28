@@ -1,3 +1,4 @@
+import { PrismaClient } from "@prisma/client";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 const ADMIN = { email: process.env.SEED_ADMIN_EMAIL || "admin@example.com", password: process.env.SEED_ADMIN_PASSWORD || "ChangeMe123!" };
@@ -470,4 +471,51 @@ test("admin creates an agent with a simple password and several transfer numbers
   await expect(p3.getByText("Wrong email or password.")).toBeVisible();
   await login(p3, { email: "sam@example.com", password: "34" });
   await ctx2.close();
+});
+
+test("admin switches the queue off: a waiting lead goes to the online agent, and back on", async ({ page, browser }) => {
+  const db = new PrismaClient({ datasources: { db: { url: process.env.TEST_DATABASE_URL } } });
+  const agent = await db.user.findUniqueOrThrow({ where: { email: "agent2@example.com" }, include: { brands: true } });
+  await db.user.updateMany({ data: { lastSeenAt: null } });
+  await db.queueItem.deleteMany({ where: { userId: agent.id } });
+
+  await login(page, ADMIN);
+  await page.goto("/settings/users");
+  const card = page.locator("section", { hasText: "agent2@example.com" });
+  await expect(card.getByTestId("online-badge")).toHaveText("Offline");
+
+  // The agent opens the CRM: shown as online without reloading the Team page
+  const ctx = await browser.newContext();
+  const p2 = await ctx.newPage();
+  await login(p2, { email: "agent2@example.com", password: "AgentPass123!" });
+  await expect(p2.getByTestId("get-next")).toBeVisible();
+  await expect(card.getByTestId("online-badge")).toHaveText("Online", { timeout: 30_000 });
+
+  await db.lead.create({
+    data: { brandId: agent.brands[0].brandId, waNumber: "923000019999", name: "E2E Shared Lead", botPaused: true, createdAt: new Date("2020-01-01") },
+  });
+  const sw = page.getByRole("switch", { name: "Queue" });
+  await expect(sw).toHaveAttribute("aria-checked", "true");
+  await sw.click();
+  await expect(page.getByText("Queue is off")).toBeVisible();
+  await expect(p2.getByTestId("queue-item").filter({ hasText: "E2E Shared Lead" })).toBeVisible();
+  await expect(p2.getByTestId("get-next")).toHaveCount(0);
+  if (process.env.SHOT) {
+    await sw.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: process.env.SHOT + "-admin.png" });
+    await p2.screenshot({ path: process.env.SHOT + "-agent.png" });
+  }
+
+  // On again: the button is back and the agent keeps the lead
+  await sw.click();
+  await expect(page.getByText("Queue is on")).toBeVisible();
+  await expect(p2.getByTestId("get-next")).toBeVisible();
+  await expect(p2.getByTestId("queue-item").filter({ hasText: "E2E Shared Lead" })).toBeVisible();
+
+  // Signing out shows as offline
+  await p2.getByRole("button", { name: "Sign out" }).click();
+  await expect(p2).toHaveURL(/\/login$/);
+  await expect(card.getByTestId("online-badge")).toHaveText("Offline", { timeout: 30_000 });
+  await ctx.close();
+  await db.$disconnect();
 });
