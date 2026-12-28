@@ -35,6 +35,9 @@ export const BotIcon = (p: P) => (
 export const BrandIcon = (p: P) => (
   <Svg {...p}><path d="M3 9l2-5h14l2 5" /><path d="M4 9v11h16V9" /><path d="M3 9h18" /><path d="M10 20v-5h4v5" /></Svg>
 );
+export const ProfileIcon = (p: P) => (
+  <Svg {...p}><rect x="3" y="4" width="18" height="16" rx="3" /><circle cx="9" cy="10" r="2.5" /><path d="M5.5 16a3.5 3.5 0 0 1 7 0M15 9h3M15 13h3" /></Svg>
+);
 export const TemplateIcon = (p: P) => (
   <Svg {...p}><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></Svg>
 );
