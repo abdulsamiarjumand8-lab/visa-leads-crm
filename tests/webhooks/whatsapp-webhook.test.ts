@@ -237,3 +237,17 @@ describe("who gets a new lead", () => {
     expect((await outbound()).length).toBeGreaterThan(0);
   });
 });
+
+it("no disclaimer and every step off: only the greeting and the handover message are sent", async () => {
+  const brand = await db.brand.findFirstOrThrow();
+  await db.botText.create({ data: { brandId: brand.id, locale: "en", key: "disclaimer", body: "" } });
+  await db.botStep.create({
+    data: { brandId: brand.id, key: "visa", position: 0, type: "QUESTION", label: "Visa", question: "Which visa?", answerType: "FREE_TEXT", options: [], saveTo: "custom", enabled: false },
+  });
+  await deliver(textMessage(FROM, "Hi"));
+  const sent = await outbound();
+  expect(sent).toHaveLength(2);
+  expect(sent[0].body).not.toMatch(/legal advice/i);
+  expect(sent[1].body).toContain("human agent");
+  expect(await lead()).toMatchObject({ status: "NEW", botPaused: true });
+});

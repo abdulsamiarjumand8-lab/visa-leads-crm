@@ -399,3 +399,35 @@ describe("name and city checks", () => {
     expect(updates(decide(lead({ step: "city", name: "Ali" }), text("hello"), ctx())).city).toBeUndefined();
   });
 });
+
+describe("optional parts", () => {
+  it("an empty disclaimer sends only the greeting", () => {
+    const c = ctx({ t: makeTextLookup({ disclaimer: "" }, { brand: "Velvet Sky Immigration" }) });
+    const first = sentTexts(decide(lead(), text("hi"), c))[0];
+    expect(first).toContain("Velvet Sky Immigration");
+    expect(first).not.toMatch(/legal advice/i);
+    expect(first).toBe(first.trim());
+  });
+
+  it("all steps off: greets, hands over to a person and leaves the status alone", () => {
+    const { state, all } = run([text("hi"), text("hello?")], ctx({ script: [] }));
+    expect(sentTexts(all[0])).toHaveLength(2);
+    expect(sentTexts(all[0])[1]).toContain("human agent");
+    expect(all[0].map((x) => x.type)).toEqual(expect.arrayContaining(["create_task", "notify_agents"]));
+    expect(updates(all[0]).status).toBeUndefined();
+    expect(state).toMatchObject({ step: "HUMAN", botPaused: true });
+    expect(all[1]).toEqual([]); // the bot stays quiet after that
+  });
+
+  it("all steps switched off in the middle of a chat: a person takes over, also after a photo", () => {
+    for (const input of [text("Ali Khan"), { kind: "media", media: "image" } as BotInput]) {
+      const a = decide(lead({ step: "name" }), input, ctx({ script: [] }));
+      expect(updates(a)).toEqual({ botStep: "HUMAN", botPaused: true });
+    }
+  });
+
+  it("a script with only a consultation step doesn't mark new leads as qualified", () => {
+    const a = decide(lead(), text("hi"), ctx({ script: DEFAULT_SCRIPT.filter((s) => s.type === "BOOKING") }));
+    expect(updates(a).status).toBeUndefined();
+  });
+});

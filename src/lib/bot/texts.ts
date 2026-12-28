@@ -6,7 +6,7 @@
 // Compliance rules for anyone editing these texts (checked automatically on save):
 //  - Never promise or imply a guaranteed visa or approval.
 //  - Asking for documents is fine (the Documents step does it); never imply a guaranteed result.
-//  - The disclaimer is always sent with the greeting and can't be empty.
+//  - The disclaimer is sent with the greeting. A brand can switch it off by saving it empty.
 
 export const DEFAULT_TEXTS = {
   greeting:
@@ -48,7 +48,7 @@ export type TextKey = keyof typeof DEFAULT_TEXTS;
 
 export const TEXT_HELP: Partial<Record<TextKey, string>> = {
   greeting: "First message to a new lead (the disclaimer is added after it automatically)",
-  disclaimer: "Always sent with the greeting. Can't be empty.",
+  disclaimer: "Sent under the greeting. Leave empty to send no disclaimer",
   list_button: "Label of the button that opens a list of options (max 20 characters)",
   away: "Sent outside office hours, at most once every 12 hours",
   fallback: "When the client types instead of tapping an option (the options are sent again after it)",

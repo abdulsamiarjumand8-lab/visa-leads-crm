@@ -234,6 +234,26 @@ test("admin edits the bot script, tries it in the preview and saves", async ({ p
   await page.reload();
   await expect(page.getByLabel("Step 1 message")).toHaveValue("Which US visa do you need?");
   await expect(page.getByLabel("Step 5 message")).toHaveValue("What is your highest education?");
+
+  // Every step can be switched off
+  for (const box of await page.getByRole("checkbox", { name: /^Step \d+ on$/ }).all()) await box.uncheck();
+  await expect(page.getByRole("note")).toContainText("All steps are off");
+  await page.getByRole("button", { name: "Save questions" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Script saved" })).toBeVisible();
+
+  // The disclaimer can be removed, and stays removed
+  await page.getByRole("tab", { name: "Messages" }).click();
+  await page.getByRole("textbox", { name: /^disclaimer/i }).fill("");
+  await page.getByRole("button", { name: "Save messages" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Messages saved" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("note")).toBeVisible();
+  await page.getByRole("tab", { name: "Messages" }).click();
+  await expect(page.getByRole("textbox", { name: /^disclaimer/i })).toHaveValue("");
+  await page.getByLabel("Preview message").fill("Hi");
+  await page.getByLabel("Preview message").press("Enter");
+  await expect(preview).toContainText("human agent");
+  await expect(preview).not.toContainText("legal advice");
 });
 
 test("WhatsApp button opens the client's chat and copies a call summary", async ({ page, context }) => {

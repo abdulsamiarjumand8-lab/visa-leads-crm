@@ -200,8 +200,9 @@ function doneMessage(ctx: BotContext, name: string | null): Action[] {
 function advance(from: number, ctx: BotContext, name: string | null): Action[] {
   const out: Action[] = [];
   const steps = ctx.script;
-  // Qualified once no questions (or document requests) are left
-  if (!steps.slice(from).some((s) => s.type === "QUESTION" || s.type === "DOCUMENTS")) {
+  // Qualified once no questions (or document requests) are left. A script without any can't qualify a lead.
+  const asks = (s: ScriptStep) => s.type === "QUESTION" || s.type === "DOCUMENTS";
+  if (steps.some(asks) && !steps.slice(from).some(asks)) {
     out.push({ type: "update_lead", data: { status: "QUALIFIED" } });
   }
   for (let i = from; i < steps.length; i++) {
@@ -218,7 +219,7 @@ function advance(from: number, ctx: BotContext, name: string | null): Action[] {
     return out;
   }
   // All questions answered: tell the client they were talking to the AI assistant and a person takes over
-  out.push(...handoff(ctx.t("handover_end", { name: name ?? "" }), "Bot finished its questions"));
+  out.push(...handoff(ctx.t("handover_end", { name: name ?? "" }), steps.length ? "Bot finished its questions" : "A client is waiting for a person"));
   return out;
 }
 
@@ -332,9 +333,14 @@ export function decide(lead: LeadState, input: BotInput, ctx: BotContext): Actio
     return [...actions, ...handoff(t("handoff"), "Lead asked to talk to a person")];
   }
 
-  // 5. First message from a new lead: greeting + disclaimer, then the first step.
+  // 5. First message from a new lead: greeting + disclaimer (if any), then the first step.
   if (lead.step === "START") {
-    return [...actions, { type: "send_text", text: `${t("greeting")}\n\n${t("disclaimer")}` }, ...advance(0, ctx, lead.name)];
+    return [...actions, { type: "send_text", text: [t("greeting"), t("disclaimer")].filter(Boolean).join("\n\n") }, ...advance(0, ctx, lead.name)];
+  }
+
+  // Every step was switched off while this lead was in the middle of the questions: a person takes over.
+  if (ctx.script.length === 0 && lead.step !== "DONE" && lead.step !== "HUMAN") {
+    return [...actions, ...advance(0, ctx, lead.name)];
   }
 
   // 6. A photo, video, document or voice note: the bot can't read it, so it says a person will

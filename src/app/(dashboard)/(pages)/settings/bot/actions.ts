@@ -27,7 +27,6 @@ const StepSchema = z.object({
 
 function checkScript(steps: ScriptStep[]): string | null {
   if (steps.length === 0 || steps.length > 30) return "The script needs between 1 and 30 steps.";
-  if (!steps.some((s) => s.enabled)) return "At least one step must be switched on.";
   if (new Set(steps.map((s) => s.key)).size !== steps.length) return "Two steps have the same id. Reload the page and try again.";
   const labels = steps.map((s) => s.label.trim().toLowerCase());
   if (new Set(labels).size !== labels.length) return "Two steps have the same name. Give each step a different name.";
@@ -135,7 +134,6 @@ export async function saveBotMessages(brandId: string, locale: string, raw: Reco
   if (!/^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(locale)) return { error: "Invalid language code." };
   for (const key of Object.keys(DEFAULT_TEXTS) as (keyof typeof DEFAULT_TEXTS)[]) {
     const body = String(raw[key] ?? "").trim();
-    if (key === "disclaimer" && !body) return { error: "The disclaimer can't be empty." };
     if (key.startsWith("btn_") || key === "list_button") {
       if (body.length > LIMITS.buttonChars) return { error: `“${key}” can be at most ${LIMITS.buttonChars} characters (WhatsApp limit).` };
     }
@@ -144,7 +142,9 @@ export async function saveBotMessages(brandId: string, locale: string, raw: Reco
   }
   for (const key of Object.keys(DEFAULT_TEXTS) as (keyof typeof DEFAULT_TEXTS)[]) {
     const body = String(raw[key] ?? "").trim();
-    if (!body || (locale === "en" && body === DEFAULT_TEXTS[key])) {
+    // An empty box means "use the standard text", except the English disclaimer: empty = send none
+    const noDisclaimer = key === "disclaimer" && locale === "en" && !body;
+    if ((!body && !noDisclaimer) || (locale === "en" && body === DEFAULT_TEXTS[key])) {
       await db.botText.deleteMany({ where: { brandId, locale, key } });
     } else {
       await db.botText.upsert({

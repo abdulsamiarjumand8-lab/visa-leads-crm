@@ -149,6 +149,11 @@ export function BotEditor(props: {
                 The bot asks these steps in order. Use ▲▼ to reorder, untick <b>On</b> to skip a step.
                 {props.scriptIsDefault && " This brand uses the default script. Save to make it its own."}
               </p>
+              {!steps.some((s) => s.enabled) && (
+                <p className="rounded-xl border border-line bg-panel-2 p-3 text-sm text-ink" role="note">
+                  All steps are off: the bot sends only the greeting and the “handover end” message, then your team takes over the chat.
+                </p>
+              )}
               {steps.map((s, i) => (
                 <StepCard
                   key={s.key}
@@ -260,7 +265,7 @@ export function BotEditor(props: {
                       className="input"
                       rows={DEFAULT_TEXTS[k].length > 60 ? 4 : 1}
                       value={texts[k]}
-                      placeholder={DEFAULT_TEXTS[k]}
+                      placeholder={k === "disclaimer" && locale === "en" ? "Empty: no disclaimer is sent" : DEFAULT_TEXTS[k]}
                       onChange={(e) => {
                         setTexts((t) => ({ ...t, [k]: e.target.value }));
                         setDirty((d) => ({ ...d, messages: true }));
@@ -275,7 +280,7 @@ export function BotEditor(props: {
           )}
         </div>
 
-        <Preview brand={brand} steps={steps} ready={ready} texts={texts} />
+        <Preview brand={brand} locale={locale} steps={steps} ready={ready} texts={texts} />
       </div>
     </div>
   );
@@ -430,9 +435,10 @@ type Bubble =
   | { from: "system"; text: string };
 
 function Preview({
-  brand, steps, ready, texts,
+  brand, locale, steps, ready, texts,
 }: {
   brand: { name: string; hasChecklist: boolean; hours: string };
+  locale: string;
   steps: ScriptStep[];
   ready: ReadyAnswer[];
   texts: Record<string, string>;
@@ -444,7 +450,7 @@ function Preview({
   const [err, setErr] = useState("");
 
   const ctx = useMemo(() => {
-    const overrides = Object.fromEntries(Object.entries(texts).filter(([, v]) => v.trim()));
+    const overrides = Object.fromEntries(Object.entries(texts).filter(([k, v]) => v.trim() || (k === "disclaimer" && locale === "en")));
     return {
       t: makeTextLookup(overrides, { brand: brand.name, hours: brand.hours || "closed" }),
       brand: brand.name,
@@ -454,7 +460,7 @@ function Preview({
       awayNoticeRecentlySent: true,
       hasChecklist: brand.hasChecklist,
     };
-  }, [brand, steps, ready, texts]);
+  }, [brand, locale, steps, ready, texts]);
 
   function send(input: BotInput, shown: string) {
     const actions = decide(lead, input, ctx);
