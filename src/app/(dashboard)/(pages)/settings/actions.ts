@@ -1,4 +1,5 @@
 "use server";
+import { Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -145,8 +146,16 @@ export async function updateUser(userId: string, _prev: FormState, form: FormDat
   if (userId === admin.id && (!active || role !== "ADMIN")) return { error: "You can't remove your own admin access." };
   const brandIds = form.getAll("brandIds").map(String);
   const password = String(form.get("password") ?? "");
-  const before = await db.user.findUnique({ where: { id: userId }, select: { role: true } });
+  const before = await db.user.findUnique({ where: { id: userId }, select: { role: true, email: true } });
   if (!before) return { error: "User not found." };
+  const who = UserSchema.pick({ name: true, email: true }).safeParse({ name: form.get("name"), email: form.get("email") });
+  if (!who.success) {
+    return { error: who.error.issues[0].path[0] === "email" ? "Login email doesn't look like an email address." : "The name must be 2 to 60 characters." };
+  }
+  const { name, email } = who.data;
+  const emailChanged = email !== before.email;
+  const taken = { error: "Another user already has this email." };
+  if (emailChanged && (await db.user.findUnique({ where: { email } }))) return taken;
   if (role === "ADMIN" && password.length < ADMIN_PASSWORD_MIN) {
     if (password) return { error: `An admin's password must be at least ${ADMIN_PASSWORD_MIN} characters.` };
     // Their agent password may be a very simple one
@@ -156,19 +165,33 @@ export async function updateUser(userId: string, _prev: FormState, form: FormDat
   if (alertEmail && !z.string().email().safeParse(alertEmail).success) return { error: "Warning email doesn't look like an email address." };
   const numberIds = await pickedNumberIds(form);
 
-  await db.$transaction([
+  const save = db.$transaction([
     db.user.update({
       where: { id: userId },
-      data: { role, active, alertEmail: alertEmail || null, ...(password ? { passwordHash: await bcrypt.hash(password, 10) } : {}) },
+      data: { name, email, role, active, alertEmail: alertEmail || null, ...(password ? { passwordHash: await bcrypt.hash(password, 10) } : {}) },
     }),
     db.userBrand.deleteMany({ where: { userId } }),
     db.userBrand.createMany({ data: brandIds.map((brandId) => ({ userId, brandId })) }),
     db.userTransferNumber.deleteMany({ where: { userId } }),
     db.userTransferNumber.createMany({ data: numberIds.map((numberId) => ({ userId, numberId })) }),
   ]);
-  await audit(admin.id, "user.updated", "User", userId, { role, active, passwordReset: !!password, transferNumbers: numberIds.length });
+  try {
+    await save;
+  } catch (e) {
+    // Two admins saving the same email at the same moment
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return taken;
+    throw e;
+  }
+  await audit(admin.id, "user.updated", "User", userId, {
+    role, active, passwordReset: !!password, transferNumbers: numberIds.length,
+    ...(emailChanged ? { email: { from: before.email, to: email } } : {}),
+  });
   revalidatePath("/settings/users");
-  return { ok: password ? "Saved. The new password works now; the old one no longer does." : "Saved." };
+  const notes = [
+    emailChanged && `Sign in with ${email} from now on.`,
+    password && "The new password works now; the old one no longer does.",
+  ].filter(Boolean);
+  return { ok: ["Saved.", ...notes].join(" ") };
 }
 
 // ───────── chat transfer ─────────

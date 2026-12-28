@@ -31,7 +31,10 @@ async function showAllChats(page: Page) {
   await expect(page.getByTestId("chat-row").first()).toBeVisible();
 }
 
-/** Team page: adds a number to the shared transfer list. */
+const teamTab = (page: Page, name: "Users" | "Leads settings") =>
+  page.getByRole("navigation", { name: "Team sections" }).getByRole("link", { name }).click();
+
+/** Team page, Leads settings tab: adds a number to the shared transfer list. */
 async function addNumber(page: Page, typed: string, shown: string) {
   await page.getByLabel("New transfer number").fill(typed);
   await page.getByLabel("New transfer number").press("Enter");
@@ -234,7 +237,7 @@ test("admin edits the bot script, tries it in the preview and saves", async ({ p
 });
 
 test("WhatsApp button opens the client's chat and copies a call summary", async ({ page, context }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: "http://localhost:3100" });
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: test.info().project.use.baseURL! });
   await login(page, ADMIN);
   await openChat(page, "E2E Open Window");
 
@@ -282,7 +285,7 @@ test("shows received photos and documents, and keeps files private", async ({ pa
   expect(ok.status()).toBe(200);
   expect(ok.headers()["content-type"]).toBe("image/png");
   const anon = await browser.newContext();
-  const denied = await anon.request.get(`http://localhost:3100${src}`, { maxRedirects: 0 });
+  const denied = await anon.request.get(`${test.info().project.use.baseURL}${src}`, { maxRedirects: 0 });
   expect([307, 401]).toContain(denied.status()); // sent to the login page, never the file
   expect(denied.headers()["content-type"] ?? "").not.toContain("image");
   await anon.close();
@@ -360,15 +363,18 @@ test("admin sets transfer numbers; the agent transfers a chat; it shows on Trans
   // Admin: give Agent One a transfer number and set the bot's auto-transfer number
   await login(page, ADMIN);
   await page.goto("/settings/users");
+  await teamTab(page, "Leads settings");
   await page.getByLabel("Auto-transfer number").fill("0321 1234567");
   await page.getByRole("button", { name: "Save transfer settings" }).click();
   await expect(page.getByText("Transfer settings saved.")).toBeVisible();
   await addNumber(page, "0300 7654321", "+92 300 7654321");
+  await teamTab(page, "Users");
   await page.getByRole("button", { name: "Transfer numbers for Agent One" }).click();
   await page.getByRole("checkbox", { name: /\+92 300 7654321/ }).click();
   const card = page.locator("section", { has: page.getByRole("button", { name: "Transfer numbers for Agent One" }) });
   await card.getByRole("button", { name: "Save", exact: true }).click();
   await expect(card.getByRole("status")).toHaveText("Saved.");
+  await teamTab(page, "Leads settings");
   await expect(page.getByTestId("number-list").getByRole("listitem").filter({ hasText: "+92 300 7654321" })).toContainText("Agent One");
 
   // Agent: transfer the chat to that number
@@ -406,9 +412,10 @@ test("admin sets transfer numbers; the agent transfers a chat; it shows on Trans
 
 test("admin creates an agent with a simple password and several transfer numbers", async ({ page, browser }) => {
   await login(page, ADMIN);
-  await page.goto("/settings/users");
+  await page.goto("/settings/users?tab=leads");
   await addNumber(page, "0300 1110001", "+92 300 1110001");
   await addNumber(page, "0300 1110002", "+92 300 1110002");
+  await teamTab(page, "Users");
 
   const form = page.locator("section", { has: page.getByRole("heading", { name: "Add a team member" }) });
   const fill = async (role: string) => {
@@ -440,7 +447,10 @@ test("admin creates an agent with a simple password and several transfer numbers
   await expect(card.getByRole("alert")).toContainText("set a new password");
 
   // Removing a number takes it away from Sam
+  await teamTab(page, "Leads settings");
   await page.getByRole("button", { name: "Remove +92 300 1110002" }).click();
+  await expect(page.getByTestId("number-list")).not.toContainText("1110002");
+  await teamTab(page, "Users");
   await expect(sam).not.toContainText("1110002");
   await expect(sam).toContainText("1110001");
 
@@ -471,6 +481,22 @@ test("admin creates an agent with a simple password and several transfer numbers
   await expect(p3.getByText("Wrong email or password.")).toBeVisible();
   await login(p3, { email: "sam@example.com", password: "34" });
   await ctx2.close();
+
+  // Change Sam's name and login email; an email someone else has is refused
+  await card.getByLabel("Login email").fill("agent1@example.com");
+  await card.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(card.getByRole("alert")).toContainText("Another user already has this email");
+  await card.getByLabel("Name", { exact: true }).fill("Samuel Khan");
+  await card.getByLabel("Login email").fill("Samuel@Example.com");
+  await card.getByRole("button", { name: "Save", exact: true }).click();
+  const renamed = page.locator("section", { has: page.getByRole("button", { name: "Transfer numbers for Samuel Khan" }) });
+  await expect(renamed.getByRole("status")).toContainText("Sign in with samuel@example.com");
+  await expect(renamed.getByLabel("Login email")).toHaveValue("samuel@example.com");
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + "-users.png" });
+  const ctx3 = await browser.newContext();
+  const p4 = await ctx3.newPage();
+  await login(p4, { email: "samuel@example.com", password: "34" });
+  await ctx3.close();
 });
 
 test("admin switches the queue off: a waiting lead goes to the online agent, and back on", async ({ page, browser }) => {
@@ -494,6 +520,7 @@ test("admin switches the queue off: a waiting lead goes to the online agent, and
   await db.lead.create({
     data: { brandId: agent.brands[0].brandId, waNumber: "923000019999", name: "E2E Shared Lead", botPaused: true, createdAt: new Date("2020-01-01") },
   });
+  await teamTab(page, "Leads settings");
   const sw = page.getByRole("switch", { name: "Queue" });
   await expect(sw).toHaveAttribute("aria-checked", "true");
   await sw.click();
@@ -506,6 +533,10 @@ test("admin switches the queue off: a waiting lead goes to the online agent, and
     await p2.screenshot({ path: process.env.SHOT + "-agent.png" });
   }
 
+  // A refresh stays on the same tab
+  await page.reload();
+  await expect(page.getByText("Queue is off")).toBeVisible();
+
   // On again: the button is back and the agent keeps the lead
   await sw.click();
   await expect(page.getByText("Queue is on")).toBeVisible();
@@ -513,6 +544,7 @@ test("admin switches the queue off: a waiting lead goes to the online agent, and
   await expect(p2.getByTestId("queue-item").filter({ hasText: "E2E Shared Lead" })).toBeVisible();
 
   // Signing out shows as offline
+  await teamTab(page, "Users");
   await p2.getByRole("button", { name: "Sign out" }).click();
   await expect(p2).toHaveURL(/\/login$/);
   await expect(card.getByTestId("online-badge")).toHaveText("Offline", { timeout: 30_000 });

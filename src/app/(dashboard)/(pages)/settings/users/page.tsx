@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -16,8 +17,9 @@ import { QueueSwitch } from "./queue-switch";
 
 export const metadata = { title: "Team · Visa Leads CRM" };
 
-export default async function UsersPage() {
+export default async function UsersPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const me = await requireAdmin();
+  const tab = (await searchParams).tab === "leads" ? "leads" : "users"; // in the address, so a refresh keeps it
   const [users, brands, batchSize, queueOn, progress, waiting, autoNumber, transferTemplateId, templates, numbers] = await Promise.all([
     db.user.findMany({
       orderBy: [{ active: "desc" }, { name: "asc" }],
@@ -51,33 +53,21 @@ export default async function UsersPage() {
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-semibold">Team</h1>
-      <p className="text-sm text-slate-500">Admins see every brand. Agents see the brands ticked below, plus any lead assigned to them.</p>
+      <nav className="flex w-fit gap-1 rounded-full bg-panel-2 p-1 text-sm font-medium" aria-label="Team sections">
+        {([["users", "Users"], ["leads", "Leads settings"]] as const).map(([id, label]) => (
+          <Link
+            key={id}
+            href={id === "users" ? "/settings/users" : `/settings/users?tab=${id}`}
+            aria-current={tab === id ? "page" : undefined}
+            className={`rounded-full px-4 py-1.5 transition-colors ${tab === id ? "bg-wa/20 text-wa" : "text-ink-2 hover:text-ink"}`}
+          >
+            {label}
+          </Link>
+        ))}
+      </nav>
 
-      <section className="card max-w-2xl" aria-label="Transfer numbers">
-        <h2 className="mb-1 font-semibold">Transfer numbers</h2>
-        <p className="mb-3 text-sm text-slate-500">
-          Team WhatsApp numbers that chats can be moved to (not connected to the CRM). Add them here, then choose who can use each one
-          from the dropdown under that person.
-        </p>
-        {numbers.length === 0 && <p className="mb-3 text-sm text-slate-500">No numbers yet.</p>}
-        <ul className="mb-3 space-y-1" data-testid="number-list">
-          {numbers.map((n) => (
-            <li key={n.id} className="flex items-center gap-2 rounded-lg bg-panel-2 py-1.5 pl-3 pr-1.5 text-sm">
-              <span>{formatNumber(n.number)}</span>
-              {n.label && <span className="text-xs text-slate-500">{n.label}</span>}
-              <span className="ml-auto text-right text-xs text-slate-500">{n.users.map((x) => x.user.name).join(", ") || "Nobody yet"}</span>
-              <form action={removeTransferNumber.bind(null, n.id)}>
-                <button className="flex h-6 w-6 items-center justify-center rounded-full text-slate-500 hover:bg-panel-3 hover:text-red-600" type="submit" aria-label={`Remove ${formatNumber(n.number)}`} title="Remove from the list and from everyone who has it">×</button>
-              </form>
-            </li>
-          ))}
-        </ul>
-        <ActionForm action={addTransferNumber} submitLabel="Add number" resetOnSuccess className="flex flex-wrap items-center gap-2">
-          <input name="number" className="input w-52" placeholder="0300 1234567" aria-label="New transfer number" />
-          <input name="label" className="input w-40" placeholder="Name, e.g. Sales" aria-label="Number name" />
-        </ActionForm>
-      </section>
-
+      {tab === "leads" && (
+      <>
       <section className="card max-w-2xl" aria-label="Queue settings">
         <h2 className="mb-2 font-semibold">Lead queue</h2>
         <QueueSwitch on={queueOn} batchSize={batchSize} />
@@ -126,6 +116,55 @@ export default async function UsersPage() {
         </ActionForm>
       </section>
 
+      <section className="card max-w-2xl" aria-label="Transfer numbers">
+        <h2 className="mb-1 font-semibold">Transfer numbers</h2>
+        <p className="mb-3 text-sm text-slate-500">
+          Team WhatsApp numbers that chats can be moved to (not connected to the CRM). Add them here, then choose who can use each one
+          from the dropdown under that person on the Users tab.
+        </p>
+        {numbers.length === 0 && <p className="mb-3 text-sm text-slate-500">No numbers yet.</p>}
+        <ul className="mb-3 space-y-1" data-testid="number-list">
+          {numbers.map((n) => (
+            <li key={n.id} className="flex items-center gap-2 rounded-lg bg-panel-2 py-1.5 pl-3 pr-1.5 text-sm">
+              <span>{formatNumber(n.number)}</span>
+              {n.label && <span className="text-xs text-slate-500">{n.label}</span>}
+              <span className="ml-auto text-right text-xs text-slate-500">{n.users.map((x) => x.user.name).join(", ") || "Nobody yet"}</span>
+              <form action={removeTransferNumber.bind(null, n.id)}>
+                <button className="flex h-6 w-6 items-center justify-center rounded-full text-slate-500 hover:bg-panel-3 hover:text-red-600" type="submit" aria-label={`Remove ${formatNumber(n.number)}`} title="Remove from the list and from everyone who has it">×</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+        <ActionForm action={addTransferNumber} submitLabel="Add number" resetOnSuccess className="flex flex-wrap items-center gap-2">
+          <input name="number" className="input w-52" placeholder="0300 1234567" aria-label="New transfer number" />
+          <input name="label" className="input w-40" placeholder="Name, e.g. Sales" aria-label="Number name" />
+        </ActionForm>
+      </section>
+
+      </>
+      )}
+
+      {tab === "users" && (
+      <>
+      <p className="text-sm text-slate-500">Admins see every brand. Agents see the brands ticked below, plus any lead assigned to them.</p>
+
+      <section className="card max-w-2xl" aria-label="Add a team member">
+        <h2 className="mb-2 font-semibold">Add a team member</h2>
+        <ActionForm action={createUser} submitLabel="Create user" resetOnSuccess>
+          <div className="grid gap-2 md:grid-cols-2">
+            <input name="name" className="input" placeholder="Full name" aria-label="Full name" />
+            <input name="email" type="email" className="input" placeholder="Email" aria-label="Email" />
+            <PasswordInput name="password" placeholder="Password (admins: min 10 characters)" autoComplete="new-password" aria-label="Password" />
+            <select name="role" defaultValue="AGENT" className="input" aria-label="Role">
+              <option value="AGENT">Agent</option>
+              <option value="ADMIN">Admin</option>
+            </select>
+          </div>
+          <BrandBoxes selected={[]} />
+          <NumberPicker options={numberOptions} selected={[]} who="the new user" clearOnReset />
+        </ActionForm>
+      </section>
+
       <OnlineProvider initial={users.filter((u) => u.active && isOnline(u.lastSeenAt)).map((u) => u.id)}>
       {users.map((u) => {
         const q = progress.get(u.id);
@@ -151,6 +190,14 @@ export default async function UsersPage() {
             )}
           </div>
           <ActionForm action={updateUser.bind(null, u.id)} className="space-y-2">
+            <div className="grid max-w-2xl gap-2 md:grid-cols-2">
+              <label className="label">Name
+                <input name="name" defaultValue={u.name} required minLength={2} maxLength={60} autoComplete="off" className="input mt-1" />
+              </label>
+              <label className="label">Login email
+                <input name="email" type="email" defaultValue={u.email} required autoComplete="off" className="input mt-1" />
+              </label>
+            </div>
             <div className="flex flex-wrap items-center gap-4 text-sm">
               <select name="role" defaultValue={u.role} className="input w-32" aria-label="Role">
                 <option value="AGENT">Agent</option>
@@ -178,23 +225,8 @@ export default async function UsersPage() {
         );
       })}
       </OnlineProvider>
-
-      <section className="card max-w-2xl">
-        <h2 className="mb-2 font-semibold">Add a team member</h2>
-        <ActionForm action={createUser} submitLabel="Create user" resetOnSuccess>
-          <div className="grid gap-2 md:grid-cols-2">
-            <input name="name" className="input" placeholder="Full name" aria-label="Full name" />
-            <input name="email" type="email" className="input" placeholder="Email" aria-label="Email" />
-            <PasswordInput name="password" placeholder="Password (admins: min 10 characters)" autoComplete="new-password" aria-label="Password" />
-            <select name="role" defaultValue="AGENT" className="input" aria-label="Role">
-              <option value="AGENT">Agent</option>
-              <option value="ADMIN">Admin</option>
-            </select>
-          </div>
-          <BrandBoxes selected={[]} />
-          <NumberPicker options={numberOptions} selected={[]} who="the new user" clearOnReset />
-        </ActionForm>
-      </section>
+      </>
+      )}
     </div>
   );
 }
