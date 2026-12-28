@@ -2,9 +2,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { usePendingHref } from "@/components/nav-progress";
-import { BotIcon, BrandIcon, ChatIcon, TasksIcon, TeamIcon, TemplateIcon, TransferIcon } from "@/components/icons";
+import { BotIcon, BrandIcon, ProfileIcon, ChatIcon, TasksIcon, TeamIcon, TemplateIcon, TransferIcon } from "@/components/icons";
 
-const ICONS = { chats: ChatIcon, tasks: TasksIcon, transfers: TransferIcon, team: TeamIcon, bot: BotIcon, brands: BrandIcon, templates: TemplateIcon };
+const ICONS = { chats: ChatIcon, tasks: TasksIcon, transfers: TransferIcon, team: TeamIcon, bot: BotIcon, brands: BrandIcon, templates: TemplateIcon, profile: ProfileIcon };
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: number };
 
 /** WhatsApp-style icon rail on the left (a bottom bar on phones). */
@@ -13,7 +13,7 @@ export function NavLinks({ items }: { items: NavItem[] }) {
   // While a page is loading, the clicked item is already shown as the open one
   const path = usePendingHref() ?? current;
   return (
-    <nav className="flex gap-1 md:flex-col md:gap-2" aria-label="Main">
+    <nav className="flex min-w-0 gap-1 overflow-x-auto md:overflow-visible md:flex-col md:gap-2" aria-label="Main">
       {items.map((n) => {
         const active = path === n.href || path.startsWith(n.href + "/");
         const Icon = ICONS[n.icon];
@@ -24,7 +24,7 @@ export function NavLinks({ items }: { items: NavItem[] }) {
             title={n.label}
             aria-label={n.badge ? `${n.label} (${n.badge})` : n.label}
             aria-current={active ? "page" : undefined}
-            className={`relative flex h-10 w-10 items-center justify-center rounded-xl transition-[background-color,color,transform] duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wa/70 ${
+            className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-[background-color,color,transform] duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-wa/70 ${
               active ? "bg-wa/15 text-wa" : "text-ink-2 hover:bg-panel-3/70 hover:text-ink"
             }`}
           >

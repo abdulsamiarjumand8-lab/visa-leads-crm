@@ -29,6 +29,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           { href: "/settings/bot", label: "Bot", icon: "bot" },
           { href: "/settings/brands", label: "Brands", icon: "brands" },
           { href: "/settings/templates", label: "Templates", icon: "templates" },
+          { href: "/settings/whatsapp-profile", label: "WhatsApp profile", icon: "profile" },
         ] as NavItem[])
       : []),
   ];
