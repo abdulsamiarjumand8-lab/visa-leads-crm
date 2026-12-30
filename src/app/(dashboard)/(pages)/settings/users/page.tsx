@@ -9,6 +9,7 @@ import {
   addTransferNumber, createUser, releaseAgentQueue, removeTransferNumber, updateQueueSettings, updateTransferSettings, updateUser,
 } from "../actions";
 
+import { KeepSelect } from "@/components/keep-select";
 import { PasswordInput } from "@/components/password-input";
 import { isOnline } from "@/lib/online";
 import { NumberPicker } from "./number-picker";
@@ -199,10 +200,10 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
               </label>
             </div>
             <div className="flex flex-wrap items-center gap-4 text-sm">
-              <select name="role" defaultValue={u.role} className="input w-32" aria-label="Role">
+              <KeepSelect name="role" value={u.role} className="input w-32" aria-label="Role">
                 <option value="AGENT">Agent</option>
                 <option value="ADMIN">Admin</option>
-              </select>
+              </KeepSelect>
               <label className="flex items-center gap-1"><input type="checkbox" name="active" defaultChecked={u.active} /> Active</label>
               <input
                 name="alertEmail"

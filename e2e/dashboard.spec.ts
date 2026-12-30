@@ -530,6 +530,26 @@ test("admin creates an agent with a simple password and several transfer numbers
   const p4 = await ctx3.newPage();
   await login(p4, { email: "samuel@example.com", password: "34" });
   await ctx3.close();
+
+  // Making Sam an admin: the chosen role stays after an error and after saving, so saving again doesn't undo it
+  const role = renamed.getByLabel("Role");
+  await role.selectOption("ADMIN");
+  await renamed.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(renamed.getByRole("alert")).toContainText("set a new password");
+  await expect(role).toHaveValue("ADMIN");
+  await renamed.getByLabel("Change password").fill("long-enough-1");
+  await renamed.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(renamed.getByRole("status")).toContainText("The new password works now");
+  await expect(role).toHaveValue("ADMIN");
+  await renamed.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(renamed.getByRole("status")).toHaveText("Saved.");
+  await page.reload();
+  await expect(role).toHaveValue("ADMIN");
+  const ctx4 = await browser.newContext();
+  const p5 = await ctx4.newPage();
+  await login(p5, { email: "samuel@example.com", password: "long-enough-1" });
+  await expect(p5.getByRole("link", { name: "Team" })).toBeVisible();
+  await ctx4.close();
 });
 
 test("admin switches the queue off: a waiting lead goes to the online agent, and back on", async ({ page, browser }) => {
